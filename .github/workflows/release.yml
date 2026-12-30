@@ -28,12 +28,13 @@ jobs:
           distribution: 'temurin'
 
       - name: Restore consistent debug signing keystore
-        if: ${{ secrets.FOKUS_DEBUG_KEYSTORE_B64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.FOKUS_DEBUG_KEYSTORE_B64 }}
         run: |
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
