@@ -301,7 +301,7 @@ private fun CoastlineNoirHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.textSizePreset.scale
+    val scale = settings.heroScale
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -358,7 +358,7 @@ private fun CrimsonCarbonHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.textSizePreset.scale
+    val scale = settings.heroScale
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
 
     Column(
@@ -597,7 +597,7 @@ private fun NordicFogHome(
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit
 ) {
-    val scale = settings.textSizePreset.scale
+    val scale = settings.heroScale
     val locationLabel = settings.locationTag.trim().ifBlank { "Indonesia" }
 
     Column(
@@ -878,7 +878,7 @@ private fun ObsidianPeakHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.textSizePreset.scale
+    val scale = settings.heroScale
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -977,7 +977,7 @@ private fun StudioPosterHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.textSizePreset.scale
+    val scale = settings.heroScale
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
 
     Column(
@@ -1194,7 +1194,10 @@ private fun FavoritesVerticalList(
                     isFavorite = true,
                     showIcon = settings.showAppIcons,
                     iconStyle = settings.iconStyle,
-                    textScale = settings.textSizePreset.scale,
+                    iconSizeDp = settings.iconSizeDp,
+                    fontPreset = settings.fontPreset,
+                    fontWeightPreset = settings.fontWeightPreset,
+                    fontSizeSp = settings.menuFontSizeSp,
                     onClick = { onLaunchApp(app) },
                     onToggleFavorite = { onToggleFavorite(app.packageName) },
                     onHideApp = { onHideApp(app.packageName) },
@@ -1223,7 +1226,7 @@ private fun DockIconButton(
     Box(contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
-                .size(if (crimsonRing) 54.dp else 46.dp)
+                .size(if (crimsonRing) 56.dp else 48.dp)
                 .clip(CircleShape)
                 .then(
                     if (crimsonRing) {
@@ -1246,7 +1249,7 @@ private fun DockIconButton(
                     bitmap = bitmap,
                     contentDescription = app.label,
                     modifier = Modifier
-                        .size(if (crimsonRing) 30.dp else 32.dp)
+                        .size(if (crimsonRing) 32.dp else 34.dp)
                         .then(
                             if (iconStyle == IconStyle.ORIGINAL) Modifier.clip(RoundedCornerShape(8.dp))
                             else Modifier
@@ -1266,7 +1269,7 @@ private fun DockIconButton(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_pin),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     },
                     onClick = {
@@ -1280,7 +1283,7 @@ private fun DockIconButton(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_hide),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     },
                     onClick = {
@@ -1290,7 +1293,13 @@ private fun DockIconButton(
                 )
                 DropdownMenuItem(
                     text = { Text("Info Aplikasi") },
-                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_info_clean),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onAppInfo()
@@ -1298,7 +1307,13 @@ private fun DockIconButton(
                 )
                 DropdownMenuItem(
                     text = { Text("Uninstall") },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_trash_clean),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onUninstall()

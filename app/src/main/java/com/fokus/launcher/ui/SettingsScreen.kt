@@ -1,6 +1,15 @@
 package com.fokus.launcher.ui
 
 import android.appwidget.AppWidgetManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
@@ -41,6 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,24 +60,39 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AccentPreset
 import com.fokus.launcher.data.AppInfo
+import com.fokus.launcher.data.FontPreset
+import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.GestureAction
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.LauncherTemplate
-import com.fokus.launcher.data.TextSizePreset
 import com.fokus.launcher.data.ThemeMode
 import com.fokus.launcher.data.UpdateInfo
+import com.fokus.launcher.ui.theme.JakartaFontFamily
+import com.fokus.launcher.ui.theme.resolveFontFamily
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SettingsPage(val title: String) {
+    HUB("Pengaturan"),
+    TEMPLATES("Template & Wallpaper"),
+    TYPOGRAPHY("Tipografi & Font"),
+    ICONS("Ikon & Tampilan"),
+    GESTURES("Gesture & Kunci Layar"),
+    WIDGETS_APPS("Widget & Aplikasi"),
+    SYSTEM("Sistem & Update")
+}
+
 @Composable
 fun SettingsScreen(
     settings: LauncherSettings,
     hiddenApps: List<AppInfo>,
+    sampleApps: List<AppInfo>,
     isAccessibilityEnabled: Boolean,
     currentVersion: String,
     isCheckingUpdate: Boolean,
@@ -74,12 +101,16 @@ fun SettingsScreen(
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
+    onFontPresetChange: (FontPreset) -> Unit,
+    onFontWeightChange: (FontWeightPreset) -> Unit,
+    onMenuFontSizeChange: (Float) -> Unit,
+    onIconSizeChange: (Float) -> Unit,
+    onHeroScaleChange: (Float) -> Unit,
     onUserNameChange: (String) -> Unit,
     onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAccentChange: (AccentPreset) -> Unit,
-    onTextSizeChange: (TextSizePreset) -> Unit,
     onShowIconsChange: (Boolean) -> Unit,
     onUse24HourChange: (Boolean) -> Unit,
     onDimAlphaChange: (Float) -> Unit,
@@ -97,6 +128,12 @@ fun SettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var activePage by remember { mutableStateOf(SettingsPage.HUB) }
+
+    BackHandler(enabled = activePage != SettingsPage.HUB) {
+        activePage = SettingsPage.HUB
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -104,78 +141,326 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Clean Minimalist Top Navigation Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) {
+            IconButton(
+                onClick = {
+                    if (activePage == SettingsPage.HUB) onClose()
+                    else activePage = SettingsPage.HUB
+                }
+            ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    painter = painterResource(id = R.drawable.ic_back_clean),
                     contentDescription = "Kembali",
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(22.dp)
                 )
             }
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = "Pengaturan Fokus Launcher",
+                text = activePage.title,
                 color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold
+                fontFamily = JakartaFontFamily,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
             )
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            item { Spacer(modifier = Modifier.height(4.dp)) }
+        AnimatedContent(
+            targetState = activePage,
+            transitionSpec = {
+                val forward = targetState != SettingsPage.HUB
+                val enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) it / 8 else -it / 8 }
+                val exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { if (forward) -it / 10 else it / 10 }
+                enter togetherWith exit
+            },
+            label = "settings_subpage"
+        ) { page ->
+            when (page) {
+                SettingsPage.HUB -> SettingsHubPage(
+                    settings = settings,
+                    hiddenAppsCount = hiddenApps.size,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    currentVersion = currentVersion,
+                    onOpenPage = { activePage = it }
+                )
 
-            // 5 Curated Editorial Templates
-            item {
-                SectionTitle("Template Launcher (5 Pilihan)")
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LauncherTemplate.entries.forEach { template ->
-                        TemplateCard(
-                            template = template,
-                            selected = settings.template == template,
-                            onClick = { onApplyTemplate(template) }
-                        )
-                    }
-                }
-            }
+                SettingsPage.TEMPLATES -> TemplatesSubPage(
+                    settings = settings,
+                    onApplyTemplate = onApplyTemplate,
+                    onUserNameChange = onUserNameChange,
+                    onLocationTagChange = onLocationTagChange,
+                    onUseBuiltInWallpaperChange = onUseBuiltInWallpaperChange,
+                    onDimAlphaChange = onDimAlphaChange
+                )
 
-            // Icon Style Picker (Clean Putih, Outline Halus, Asli Berwarna)
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Gaya Ikon Aplikasi")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconStyle.entries.forEach { style ->
-                        FilterChip(
-                            selected = settings.iconStyle == style,
-                            onClick = { onIconStyleChange(style) },
-                            label = { Text(style.label) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = settings.iconStyle.subtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
+                SettingsPage.TYPOGRAPHY -> TypographySubPage(
+                    settings = settings,
+                    sampleApps = sampleApps,
+                    onFontPresetChange = onFontPresetChange,
+                    onFontWeightChange = onFontWeightChange,
+                    onMenuFontSizeChange = onMenuFontSizeChange,
+                    onHeroScaleChange = onHeroScaleChange
+                )
+
+                SettingsPage.ICONS -> IconsAppearanceSubPage(
+                    settings = settings,
+                    sampleApps = sampleApps,
+                    onIconStyleChange = onIconStyleChange,
+                    onIconSizeChange = onIconSizeChange,
+                    onShowIconsChange = onShowIconsChange,
+                    onUse24HourChange = onUse24HourChange,
+                    onThemeModeChange = onThemeModeChange,
+                    onAccentChange = onAccentChange
+                )
+
+                SettingsPage.GESTURES -> GesturesSubPage(
+                    settings = settings,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onSwipeUpChange = onSwipeUpChange,
+                    onSwipeDownChange = onSwipeDownChange,
+                    onDoubleTapChange = onDoubleTapChange,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    onOpenSelfAppInfo = onOpenSelfAppInfo
+                )
+
+                SettingsPage.WIDGETS_APPS -> WidgetsAppsSubPage(
+                    settings = settings,
+                    hiddenApps = hiddenApps,
+                    onPickWidget = onPickWidget,
+                    onRemoveWidget = onRemoveWidget,
+                    onUnhideApp = onUnhideApp
+                )
+
+                SettingsPage.SYSTEM -> SystemUpdateSubPage(
+                    currentVersion = currentVersion,
+                    isCheckingUpdate = isCheckingUpdate,
+                    updateStatusMessage = updateStatusMessage,
+                    availableUpdate = availableUpdate,
+                    downloadProgress = downloadProgress,
+                    onCheckUpdate = onCheckUpdate,
+                    onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+                    onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings
                 )
             }
+        }
+    }
+}
 
-            // Profile / Widget Personalization
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Personalisasi Widget")
+/* =========================================================================
+ * MAIN SETTINGS HUB — Clean Modern Categorized Cards
+ * ========================================================================= */
+@Composable
+private fun SettingsHubPage(
+    settings: LauncherSettings,
+    hiddenAppsCount: Int,
+    isAccessibilityEnabled: Boolean,
+    currentVersion: String,
+    onOpenPage: (SettingsPage) -> Unit
+) {
+    val activePreviewRes = templatePreviewRes(settings.template)
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(6.dp)) }
+
+        // Sleek Hero Summary Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                    .clickable { onOpenPage(SettingsPage.TEMPLATES) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        painter = painterResource(id = activePreviewRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 56.dp, height = 80.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Fokus Launcher",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "v$currentVersion",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontFamily = JakartaFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Template aktif: ${settings.template.label}",
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "${settings.fontPreset.label} • ${settings.menuFontSizeSp.roundToInt()}sp • ${settings.iconStyle.label}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionLabel("KUSTOMISASI TAMPILAN")
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_template,
+                title = "Template & Wallpaper",
+                subtitle = "${settings.template.label} • 5 desain editorial + personalisasi nama",
+                onClick = { onOpenPage(SettingsPage.TEMPLATES) }
+            )
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_font,
+                title = "Tipografi & Font",
+                subtitle = "${settings.fontPreset.label} • ${settings.fontWeightPreset.label} • ${settings.menuFontSizeSp.roundToInt()}sp • Live Preview",
+                onClick = { onOpenPage(SettingsPage.TYPOGRAPHY) }
+            )
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_icon,
+                title = "Ikon & Tampilan",
+                subtitle = "${settings.iconStyle.label} • ${settings.iconSizeDp.roundToInt()}dp • ${settings.themeMode.label}",
+                onClick = { onOpenPage(SettingsPage.ICONS) }
+            )
+        }
+
+        item {
+            SectionLabel("KONTROL & SISTEM")
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_gesture,
+                title = "Gesture & Kunci Layar",
+                subtitle = if (isAccessibilityEnabled) {
+                    "Double Tap Lock Screen aktif • Swipe atas & bawah"
+                } else {
+                    "Aksesibilitas belum aktif • Atur Double Tap & Swipe"
+                },
+                badgeActive = isAccessibilityEnabled,
+                onClick = { onOpenPage(SettingsPage.GESTURES) }
+            )
+        }
+
+        item {
+            val widgetStatus = if (settings.pinnedWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                "1 widget terpasang"
+            } else {
+                "Belum ada widget"
+            }
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_widget,
+                title = "Widget & Aplikasi Tersembunyi",
+                subtitle = "$widgetStatus • $hiddenAppsCount aplikasi disembunyikan",
+                onClick = { onOpenPage(SettingsPage.WIDGETS_APPS) }
+            )
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_system,
+                title = "Sistem & Update Aplikasi",
+                subtitle = "Versi v$currentVersion • Cek update langsung & Default Launcher",
+                onClick = { onOpenPage(SettingsPage.SYSTEM) }
+            )
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 1: TEMPLATE & WALLPAPER
+ * ========================================================================= */
+@Composable
+private fun TemplatesSubPage(
+    settings: LauncherSettings,
+    onApplyTemplate: (LauncherTemplate) -> Unit,
+    onUserNameChange: (String) -> Unit,
+    onLocationTagChange: (String) -> Unit,
+    onUseBuiltInWallpaperChange: (Boolean) -> Unit,
+    onDimAlphaChange: (Float) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+        item { SectionLabel("PILIH TEMPLATE (5 DESAIN)") }
+
+        items(LauncherTemplate.entries.size) { index ->
+            val template = LauncherTemplate.entries[index]
+            TemplateCard(
+                template = template,
+                selected = settings.template == template,
+                onClick = { onApplyTemplate(template) }
+            )
+        }
+
+        item { SectionLabel("PERSONALISASI WIDGET") }
+
+        item {
+            SettingsCardContainer {
                 OutlinedTextField(
                     value = settings.userName,
                     onValueChange = onUserNameChange,
@@ -184,7 +469,7 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = settings.locationTag,
                     onValueChange = onLocationTagChange,
@@ -194,100 +479,409 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
 
-            // Built-in Wallpaper & Display toggles
-            item {
-                SectionTitle("Tampilan")
+        item { SectionLabel("WALLPAPER") }
+
+        item {
+            SettingsCardContainer {
                 ToggleRow(
                     title = "Background Bawaan Template",
-                    subtitle = "Gunakan wallpaper khusus sesuai template yang dipilih",
+                    subtitle = "Matikan jika ingin memakai wallpaper HP pribadi kamu",
                     checked = settings.useBuiltInWallpaper,
                     onCheckedChange = onUseBuiltInWallpaperChange
                 )
+                Spacer(modifier = Modifier.height(14.dp))
+                SliderWithValue(
+                    title = "Redupkan Wallpaper",
+                    valueText = "${(settings.wallpaperDimAlpha * 100).roundToInt()}%",
+                    value = settings.wallpaperDimAlpha,
+                    valueRange = 0f..0.85f,
+                    onValueChange = onDimAlphaChange
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 2: TIPOGRAFI & FONT (WITH LIVE VISUAL PREVIEW!)
+ * ========================================================================= */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TypographySubPage(
+    settings: LauncherSettings,
+    sampleApps: List<AppInfo>,
+    onFontPresetChange: (FontPreset) -> Unit,
+    onFontWeightChange: (FontWeightPreset) -> Unit,
+    onMenuFontSizeChange: (Float) -> Unit,
+    onHeroScaleChange: (Float) -> Unit
+) {
+    val activeFont = resolveFontFamily(settings.fontPreset)
+    val previewApps = remember(sampleApps) { sampleApps.take(2) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // LIVE VISUAL PREVIEW CARD
+        item {
+            SectionLabel("LIVE PREVIEW")
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF0A0A0D),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(20.dp)
+                    )
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "IT'S WEDNESDAY • 18:54",
+                        color = Color.White,
+                        fontFamily = activeFont,
+                        fontSize = (20f * settings.heroScale).coerceIn(14f, 34f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                    val demoNames = if (previewApps.isNotEmpty()) {
+                        previewApps.map { it.label to it.iconBitmap }
+                    } else {
+                        listOf("WhatsApp" to null, "YouTube" to null)
+                    }
+
+                    demoNames.forEach { (name, bmp) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (settings.showAppIcons) {
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(settings.iconSizeDp.coerceIn(24f, 52f).dp)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(settings.iconSizeDp.coerceIn(24f, 52f).dp)
+                                            .clip(CircleShape)
+                                            .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = name.first().toString(),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(16.dp))
+                            }
+                            Text(
+                                text = name,
+                                color = Color.White,
+                                fontFamily = activeFont,
+                                fontSize = settings.menuFontSizeSp.sp,
+                                fontWeight = settings.fontWeightPreset.weight,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3 GRANULAR SIZE SLIDERS
+        item {
+            SectionLabel("UKURAN FONT & HEADER (BEBAS ATUR)")
+            SettingsCardContainer {
+                SliderWithValue(
+                    title = "Ukuran Font Menu & Aplikasi",
+                    valueText = "${settings.menuFontSizeSp.roundToInt()} sp",
+                    value = settings.menuFontSizeSp,
+                    valueRange = 12f..30f,
+                    onValueChange = onMenuFontSizeChange
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                SliderWithValue(
+                    title = "Skala Huruf Widget / Template",
+                    valueText = "${(settings.heroScale * 100).roundToInt()}%",
+                    value = settings.heroScale,
+                    valueRange = 0.75f..1.50f,
+                    onValueChange = onHeroScaleChange
+                )
                 Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onMenuFontSizeChange(14f)
+                            onHeroScaleChange(0.95f)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Kecil", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onMenuFontSizeChange(18f)
+                            onHeroScaleChange(1.12f)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Standar", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onMenuFontSizeChange(24f)
+                            onHeroScaleChange(1.32f)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Besar", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // FONT WEIGHT SELECTOR
+        item {
+            SectionLabel("KETEBALAN FONT MENU")
+            SettingsCardContainer {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FontWeightPreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = settings.fontWeightPreset == preset,
+                            onClick = { onFontWeightChange(preset) },
+                            label = {
+                                Text(
+                                    text = preset.label,
+                                    fontFamily = activeFont,
+                                    fontWeight = preset.weight
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6 VISUAL FONT FAMILY CARDS (each rendered in its own real typeface!)
+        item { SectionLabel("PILIH GAYA FONT (6 PILIHAN)") }
+
+        items(FontPreset.entries.size) { idx ->
+            val preset = FontPreset.entries[idx]
+            val family = resolveFontFamily(preset)
+            val isSelected = settings.fontPreset == preset
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.surface
+                    )
+                    .border(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .clickable { onFontPresetChange(preset) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Aa",
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                    fontFamily = family,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(50.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = preset.label,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontFamily = family,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${preset.vibe} • Fokus 18:54",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = family,
+                        fontSize = 12.sp
+                    )
+                }
+                if (isSelected) {
+                    CheckBadge()
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 3: IKON & TAMPILAN
+ * ========================================================================= */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IconsAppearanceSubPage(
+    settings: LauncherSettings,
+    sampleApps: List<AppInfo>,
+    onIconStyleChange: (IconStyle) -> Unit,
+    onIconSizeChange: (Float) -> Unit,
+    onShowIconsChange: (Boolean) -> Unit,
+    onUse24HourChange: (Boolean) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onAccentChange: (AccentPreset) -> Unit
+) {
+    val previewApps = remember(sampleApps) { sampleApps.take(5) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // Live Icon Preview Bar
+        if (previewApps.isNotEmpty()) {
+            item {
+                SectionLabel("PREVIEW IKON AKTIF")
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF09090B),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        previewApps.forEach { app ->
+                            app.iconBitmap?.let { bmp ->
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = app.label,
+                                    modifier = Modifier.size(settings.iconSizeDp.coerceIn(24f, 54f).dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionLabel("GAYA IKON APLIKASI") }
+
+        items(IconStyle.entries.size) { idx ->
+            val style = IconStyle.entries[idx]
+            val selected = settings.iconStyle == style
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.surface
+                    )
+                    .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .clickable { onIconStyleChange(style) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = style.label,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = style.subtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 12.sp
+                    )
+                }
+                if (selected) CheckBadge()
+            }
+        }
+
+        item {
+            SectionLabel("UKURAN IKON & VISIBILITAS")
+            SettingsCardContainer {
+                SliderWithValue(
+                    title = "Ukuran Ikon Aplikasi",
+                    valueText = "${settings.iconSizeDp.roundToInt()} dp",
+                    value = settings.iconSizeDp,
+                    valueRange = 24f..58f,
+                    onValueChange = onIconSizeChange
+                )
+                Spacer(modifier = Modifier.height(14.dp))
                 ToggleRow(
                     title = "Tampilkan Ikon Aplikasi",
-                    subtitle = "Matikan untuk mode teks murni di tampilan daftar",
+                    subtitle = "Matikan untuk tampilan daftar teks murni",
                     checked = settings.showAppIcons,
                     onCheckedChange = onShowIconsChange
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "Format Jam 24 Jam",
-                    subtitle = "Gunakan format 24 jam di widget layar utama",
+                    subtitle = "Tampilkan format 24 jam pada widget layar utama",
                     checked = settings.use24HourClock,
                     onCheckedChange = onUse24HourChange
                 )
             }
+        }
 
-            // Gestures + Accessibility Status for Lock Screen
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Gesture & Kunci Layar")
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Lock,
-                                contentDescription = null,
-                                tint = if (isAccessibilityEnabled) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = if (isAccessibilityEnabled) {
-                                    "Aksesibilitas Aktif — Double Tap Lock Screen siap!"
-                                } else {
-                                    "Aktifkan Aksesibilitas untuk Kunci Layar"
-                                },
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        if (!isAccessibilityEnabled) {
-                            Text(
-                                text = "Di Poco / HyperOS & Android 13+: jika abu-abu, buka Info Aplikasi → scroll paling bawah → nyalakan 'Allow restricted settings', lalu kembali ke Aksesibilitas.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = onOpenAccessibilitySettings) {
-                                    Text("Buka Aksesibilitas", fontSize = 12.sp)
-                                }
-                                OutlinedButton(onClick = onOpenSelfAppInfo) {
-                                    Text("Info Aplikasi", fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
-                Spacer(modifier = Modifier.height(10.dp))
-                GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
-                Spacer(modifier = Modifier.height(10.dp))
-                GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
-            }
-
-            // Theme Mode & Accent & Text Size
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Mode Tema")
+        item {
+            SectionLabel("TEMA & WARNA AKSEN")
+            SettingsCardContainer {
+                Text(
+                    text = "Mode Tema",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -297,10 +891,14 @@ fun SettingsScreen(
                         )
                     }
                 }
-            }
-
-            item {
-                SectionTitle("Warna Aksen")
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "Warna Aksen",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     AccentPreset.entries.forEach { preset ->
                         val isSelected = settings.accentPreset == preset
@@ -329,34 +927,123 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
 
-            item {
-                SectionTitle("Skala Ukuran Teks & Ikon")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextSizePreset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = settings.textSizePreset == preset,
-                            onClick = { onTextSizeChange(preset) },
-                            label = { Text(preset.label) }
-                        )
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 4: GESTURE & KUNCI LAYAR
+ * ========================================================================= */
+@Composable
+private fun GesturesSubPage(
+    settings: LauncherSettings,
+    isAccessibilityEnabled: Boolean,
+    onSwipeUpChange: (GestureAction) -> Unit,
+    onSwipeDownChange: (GestureAction) -> Unit,
+    onDoubleTapChange: (GestureAction) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenSelfAppInfo: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+        item { SectionLabel("LAYANAN AKSESIBILITAS (KUNCI LAYAR)") }
+
+        item {
+            SettingsCardContainer {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = if (isAccessibilityEnabled) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (isAccessibilityEnabled) {
+                            "Aktif — Double Tap Lock Screen siap!"
+                        } else {
+                            "Belum aktif — aktifkan untuk Kunci Layar"
+                        },
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (!isAccessibilityEnabled) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Di Poco / HyperOS & Android 13+: jika abu-abu, buka Info Aplikasi → scroll paling bawah → nyalakan 'Allow restricted settings', lalu kembali ke Aksesibilitas.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenAccessibilitySettings) {
+                            Text("Buka Aksesibilitas", fontSize = 12.5.sp)
+                        }
+                        OutlinedButton(onClick = onOpenSelfAppInfo) {
+                            Text("Info Aplikasi", fontSize = 12.5.sp)
+                        }
                     }
                 }
             }
+        }
 
-            item {
-                SectionTitle("Redupkan Wallpaper (${(settings.wallpaperDimAlpha * 100).toInt()}%)")
-                Slider(
-                    value = settings.wallpaperDimAlpha,
-                    onValueChange = onDimAlphaChange,
-                    valueRange = 0f..0.85f
-                )
+        item { SectionLabel("AKSI GESTURE LAYAR UTAMA") }
+
+        item {
+            SettingsCardContainer {
+                GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
+                Spacer(modifier = Modifier.height(14.dp))
+                GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
+                Spacer(modifier = Modifier.height(14.dp))
+                GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
             }
+        }
 
-            // Widgets
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 5: WIDGET & APLIKASI TERSEMBUNYI
+ * ========================================================================= */
+@Composable
+private fun WidgetsAppsSubPage(
+    settings: LauncherSettings,
+    hiddenApps: List<AppInfo>,
+    onPickWidget: () -> Unit,
+    onRemoveWidget: () -> Unit,
+    onUnhideApp: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+        item { SectionLabel("WIDGET ANDROID TAMBAHAN") }
+
+        item {
+            SettingsCardContainer {
+                Text(
+                    text = "Pasang widget dari aplikasi lain (kalender, catatan, cuaca, dll) langsung di layar utama.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
                 Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Widget Android Tambahan")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = onPickWidget) {
                         Text(
@@ -373,56 +1060,97 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
 
-            // Hidden Apps
-            if (hiddenApps.isNotEmpty()) {
-                item {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    SectionTitle("Aplikasi Tersembunyi (${hiddenApps.size})")
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        hiddenApps.forEach { app ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = app.label,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                OutlinedButton(onClick = { onUnhideApp(app.packageName) }) {
-                                    Text("Tampilkan")
-                                }
-                            }
-                        }
+        item { SectionLabel("APLIKASI TERSEMBUNYI (${hiddenApps.size})") }
+
+        if (hiddenApps.isEmpty()) {
+            item {
+                SettingsCardContainer {
+                    Text(
+                        text = "Belum ada aplikasi yang disembunyikan. Tekan lama aplikasi di App Drawer untuk menyembunyikannya.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        } else {
+            items(hiddenApps.size) { idx ->
+                val app = hiddenApps[idx]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = app.label,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedButton(onClick = { onUnhideApp(app.packageName) }) {
+                        Text("Tampilkan")
                     }
                 }
             }
+        }
 
-            // In-App Updater
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Update Aplikasi")
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 6: SISTEM & UPDATE APLIKASI
+ * ========================================================================= */
+@Composable
+private fun SystemUpdateSubPage(
+    currentVersion: String,
+    isCheckingUpdate: Boolean,
+    updateStatusMessage: String?,
+    availableUpdate: UpdateInfo?,
+    downloadProgress: Float?,
+    onCheckUpdate: () -> Unit,
+    onDownloadAndInstallUpdate: (UpdateInfo) -> Unit,
+    onOpenDefaultLauncherSettings: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+        item { SectionLabel("UPDATE LANGSUNG DARI APLIKASI") }
+
+        item {
+            SettingsCardContainer {
                 Text(
                     text = "Versi terpasang: v$currentVersion",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Pembaruan diambil langsung dari GitHub Releases (R8 ringan & aman).",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
                 if (updateStatusMessage != null) {
                     Text(
                         text = updateStatusMessage,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 13.sp
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 if (downloadProgress != null) {
@@ -430,7 +1158,7 @@ fun SettingsScreen(
                         progress = { downloadProgress },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -448,21 +1176,190 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
 
-            // Default Launcher
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+        item { SectionLabel("LAUNCHER BAWAAN HP") }
+
+        item {
+            SettingsCardContainer {
+                Text(
+                    text = "Atur Fokus Launcher sebagai Home App bawaan agar tombol Home selalu kembali ke sini.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
                 Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Launcher Bawaan")
                 Button(
                     onClick = onOpenDefaultLauncherSettings,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Jadikan Fokus Launcher sebagai Default")
                 }
-                Spacer(modifier = Modifier.height(28.dp))
             }
         }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SHARED UI COMPONENTS FOR SETTINGS
+ * ========================================================================= */
+@Composable
+private fun SettingsHubRow(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    badgeActive: Boolean? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (badgeActive != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (badgeActive) Color(0xFF4ADE80) else Color(0xFFFBBF24))
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = JakartaFontFamily,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Icon(
+            painter = painterResource(id = R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsCardContainer(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+            .padding(16.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.primary,
+        fontFamily = JakartaFontFamily,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.2.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+    )
+}
+
+@Composable
+private fun SliderWithValue(
+    title: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontFamily = JakartaFontFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = valueText,
+                color = MaterialTheme.colorScheme.primary,
+                fontFamily = JakartaFontFamily,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange
+        )
+    }
+}
+
+@Composable
+private fun CheckBadge() {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Check,
+            contentDescription = "Aktif",
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -478,46 +1375,32 @@ private fun TemplateCard(
         MaterialTheme.colorScheme.surfaceVariant
     }
 
-    val previewRes = when (template) {
-        LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
-        LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
-        LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
-        LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-        LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(
-                if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.surface
             )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(18.dp)
             )
             .clickable(onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        Image(
+            painter = painterResource(id = templatePreviewRes(template)),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(width = 48.dp, height = 68.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF070708))
-                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = previewRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+                .size(width = 54.dp, height = 78.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+        )
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -525,47 +1408,30 @@ private fun TemplateCard(
             Text(
                 text = template.label,
                 color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold
+                fontFamily = JakartaFontFamily,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = template.subtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = JakartaFontFamily,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
             )
         }
 
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = "Aktif",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
+        if (selected) CheckBadge()
     }
 }
 
-@Composable
-private fun SectionTitle(title: String) {
-    Text(
-        text = title,
-        color = MaterialTheme.colorScheme.primary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        modifier = Modifier.padding(bottom = 8.dp)
-    )
+private fun templatePreviewRes(template: LauncherTemplate): Int = when (template) {
+    LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
+    LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
+    LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
+    LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
+    LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
 }
 
 @Composable
@@ -584,12 +1450,14 @@ private fun ToggleRow(
             Text(
                 text = title,
                 color = MaterialTheme.colorScheme.onBackground,
+                fontFamily = JakartaFontFamily,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = subtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = JakartaFontFamily,
                 fontSize = 12.sp
             )
         }
@@ -608,9 +1476,10 @@ private fun GestureSelector(
         Text(
             text = label,
             color = MaterialTheme.colorScheme.onBackground,
+            fontFamily = JakartaFontFamily,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(bottom = 4.dp)
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 6.dp)
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GestureAction.entries.forEach { action ->

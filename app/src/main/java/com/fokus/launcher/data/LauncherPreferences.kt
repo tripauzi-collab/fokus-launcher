@@ -2,6 +2,7 @@ package com.fokus.launcher.data
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,9 +34,26 @@ enum class LauncherTemplate(
 }
 
 enum class IconStyle(val label: String, val subtitle: String) {
-    CLEAN_WHITE("Clean Putih", "Ekstrak bentuk ikon putih bersih tanpa kotak"),
-    OUTLINE("Outline Halus", "Garis tepi tipis putih mengikuti bentuk asli logo"),
+    CLEAN_WHITE("Clean Putih", "Buang kotak background & ekstrak simbol putih bersih"),
+    OUTLINE("Outline Minimalis", "Garis tepi tipis putih mengikuti bentuk asli logo"),
+    MONOGRAM("Monogram Clean", "Lingkaran tipis minimalis + huruf inisial super rapi"),
     ORIGINAL("Asli Berwarna", "Ikon warna asli bawaan aplikasi")
+}
+
+enum class FontPreset(val label: String, val vibe: String) {
+    JAKARTA("Plus Jakarta Sans", "Modern & Bersih"),
+    SORA("Sora", "Geometris Tegas"),
+    SPACE_GROTESK("Space Grotesk", "Minimalis Tech"),
+    MONTSERRAT("Montserrat", "Editorial Klasik"),
+    OSWALD("Oswald", "Tinggi Condensed"),
+    MONOSPACE("Monospace", "Gaya Terminal")
+}
+
+enum class FontWeightPreset(val label: String, val weight: FontWeight) {
+    REGULAR("Normal", FontWeight.Normal),
+    MEDIUM("Sedang", FontWeight.Medium),
+    SEMIBOLD("Tebal", FontWeight.SemiBold),
+    BOLD("Sangat Tebal", FontWeight.Bold)
 }
 
 enum class ThemeMode(val label: String) {
@@ -53,12 +71,6 @@ enum class AccentPreset(val label: String, val hex: Long) {
     SAGE("Hijau Sage", 0xFF4ADE80)
 }
 
-enum class TextSizePreset(val label: String, val scale: Float) {
-    SMALL("Kecil", 0.92f),
-    MEDIUM("Sedang", 1.0f),
-    LARGE("Besar", 1.14f)
-}
-
 enum class GestureAction(val label: String) {
     LOCK_SCREEN("Kunci Layar (Lock Screen)"),
     OPEN_DRAWER("Buka App Drawer"),
@@ -71,6 +83,11 @@ enum class GestureAction(val label: String) {
 data class LauncherSettings(
     val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
     val iconStyle: IconStyle = IconStyle.CLEAN_WHITE,
+    val fontPreset: FontPreset = FontPreset.SORA,
+    val fontWeightPreset: FontWeightPreset = FontWeightPreset.BOLD,
+    val menuFontSizeSp: Float = 18.0f,
+    val iconSizeDp: Float = 44.0f,
+    val heroScale: Float = 1.12f,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
@@ -78,7 +95,6 @@ data class LauncherSettings(
     val useBuiltInWallpaper: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AMOLED,
     val accentPreset: AccentPreset = AccentPreset.MONO,
-    val textSizePreset: TextSizePreset = TextSizePreset.MEDIUM,
     val showAppIcons: Boolean = true,
     val use24HourClock: Boolean = true,
     val wallpaperDimAlpha: Float = 0.0f,
@@ -113,7 +129,6 @@ class LauncherPreferences(context: Context) {
         val savedTemplateRaw = prefs.getString(KEY_TEMPLATE, null)
         val template = enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
 
-        // Migrate legacy boolean monochromeIcons into IconStyle
         val legacyMono = prefs.getBoolean(KEY_MONO_ICONS, true)
         val defaultIconStyle = if (legacyMono) IconStyle.CLEAN_WHITE else IconStyle.ORIGINAL
         val iconStyle = enumValueOrDefault(prefs.getString(KEY_ICON_STYLE, null), defaultIconStyle)
@@ -121,6 +136,11 @@ class LauncherPreferences(context: Context) {
         return LauncherSettings(
             template = template,
             iconStyle = iconStyle,
+            fontPreset = enumValueOrDefault(prefs.getString(KEY_FONT_PRESET, null), FontPreset.SORA),
+            fontWeightPreset = enumValueOrDefault(prefs.getString(KEY_FONT_WEIGHT, null), FontWeightPreset.BOLD),
+            menuFontSizeSp = prefs.getFloat(KEY_MENU_FONT_SP, 18.0f).coerceIn(12f, 30f),
+            iconSizeDp = prefs.getFloat(KEY_ICON_SIZE_DP, 44.0f).coerceIn(24f, 58f),
+            heroScale = prefs.getFloat(KEY_HERO_SCALE, 1.12f).coerceIn(0.75f, 1.50f),
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -128,7 +148,6 @@ class LauncherPreferences(context: Context) {
             useBuiltInWallpaper = prefs.getBoolean(KEY_BUILTIN_WALLPAPER, true),
             themeMode = enumValueOrDefault(prefs.getString(KEY_THEME, null), ThemeMode.AMOLED),
             accentPreset = enumValueOrDefault(prefs.getString(KEY_ACCENT, null), AccentPreset.MONO),
-            textSizePreset = enumValueOrDefault(prefs.getString(KEY_TEXT_SIZE, null), TextSizePreset.MEDIUM),
             showAppIcons = prefs.getBoolean(KEY_SHOW_ICONS, true),
             use24HourClock = prefs.getBoolean(KEY_24H_CLOCK, true),
             wallpaperDimAlpha = prefs.getFloat(KEY_DIM_ALPHA, 0.0f),
@@ -145,6 +164,11 @@ class LauncherPreferences(context: Context) {
         prefs.edit()
             .putString(KEY_TEMPLATE, next.template.name)
             .putString(KEY_ICON_STYLE, next.iconStyle.name)
+            .putString(KEY_FONT_PRESET, next.fontPreset.name)
+            .putString(KEY_FONT_WEIGHT, next.fontWeightPreset.name)
+            .putFloat(KEY_MENU_FONT_SP, next.menuFontSizeSp)
+            .putFloat(KEY_ICON_SIZE_DP, next.iconSizeDp)
+            .putFloat(KEY_HERO_SCALE, next.heroScale)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
@@ -152,7 +176,6 @@ class LauncherPreferences(context: Context) {
             .putBoolean(KEY_BUILTIN_WALLPAPER, next.useBuiltInWallpaper)
             .putString(KEY_THEME, next.themeMode.name)
             .putString(KEY_ACCENT, next.accentPreset.name)
-            .putString(KEY_TEXT_SIZE, next.textSizePreset.name)
             .putBoolean(KEY_SHOW_ICONS, next.showAppIcons)
             .putBoolean(KEY_24H_CLOCK, next.use24HourClock)
             .putFloat(KEY_DIM_ALPHA, next.wallpaperDimAlpha)
@@ -224,12 +247,16 @@ class LauncherPreferences(context: Context) {
     }
 
     fun setIconStyle(style: IconStyle) = update { it.copy(iconStyle = style) }
+    fun setFontPreset(preset: FontPreset) = update { it.copy(fontPreset = preset) }
+    fun setFontWeightPreset(preset: FontWeightPreset) = update { it.copy(fontWeightPreset = preset) }
+    fun setMenuFontSizeSp(sp: Float) = update { it.copy(menuFontSizeSp = sp.coerceIn(12f, 30f)) }
+    fun setIconSizeDp(dp: Float) = update { it.copy(iconSizeDp = dp.coerceIn(24f, 58f)) }
+    fun setHeroScale(scale: Float) = update { it.copy(heroScale = scale.coerceIn(0.75f, 1.50f)) }
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
     fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
     fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
     fun setAccentPreset(accent: AccentPreset) = update { it.copy(accentPreset = accent) }
-    fun setTextSizePreset(preset: TextSizePreset) = update { it.copy(textSizePreset = preset) }
     fun setShowAppIcons(show: Boolean) = update { it.copy(showAppIcons = show) }
     fun setUse24HourClock(use24h: Boolean) = update { it.copy(use24HourClock = use24h) }
     fun setWallpaperDimAlpha(alpha: Float) = update { it.copy(wallpaperDimAlpha = alpha.coerceIn(0f, 0.9f)) }
@@ -246,6 +273,11 @@ class LauncherPreferences(context: Context) {
     companion object {
         private const val KEY_TEMPLATE = "launcher_template"
         private const val KEY_ICON_STYLE = "icon_style"
+        private const val KEY_FONT_PRESET = "font_preset"
+        private const val KEY_FONT_WEIGHT = "font_weight"
+        private const val KEY_MENU_FONT_SP = "menu_font_sp"
+        private const val KEY_ICON_SIZE_DP = "icon_size_dp"
+        private const val KEY_HERO_SCALE = "hero_scale"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"
@@ -254,7 +286,6 @@ class LauncherPreferences(context: Context) {
         private const val KEY_MONO_ICONS = "monochrome_icons"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_ACCENT = "accent_preset"
-        private const val KEY_TEXT_SIZE = "text_size"
         private const val KEY_SHOW_ICONS = "show_icons"
         private const val KEY_24H_CLOCK = "clock_24h"
         private const val KEY_DIM_ALPHA = "dim_alpha"

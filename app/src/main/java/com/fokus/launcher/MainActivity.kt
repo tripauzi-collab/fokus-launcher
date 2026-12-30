@@ -423,6 +423,7 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 settings = settings,
                                 hiddenApps = hiddenApps,
+                                sampleApps = visibleApps,
                                 isAccessibilityEnabled = isAccessibilityEnabled,
                                 currentVersion = appUpdater.getCurrentVersionName(),
                                 isCheckingUpdate = isCheckingUpdate,
@@ -431,12 +432,16 @@ class MainActivity : ComponentActivity() {
                                 downloadProgress = downloadProgress,
                                 onApplyTemplate = { preferences.applyTemplate(it) },
                                 onIconStyleChange = { preferences.setIconStyle(it) },
+                                onFontPresetChange = { preferences.setFontPreset(it) },
+                                onFontWeightChange = { preferences.setFontWeightPreset(it) },
+                                onMenuFontSizeChange = { preferences.setMenuFontSizeSp(it) },
+                                onIconSizeChange = { preferences.setIconSizeDp(it) },
+                                onHeroScaleChange = { preferences.setHeroScale(it) },
                                 onUserNameChange = { preferences.setUserName(it) },
                                 onLocationTagChange = { preferences.setLocationTag(it) },
                                 onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
                                 onThemeModeChange = { preferences.setThemeMode(it) },
                                 onAccentChange = { preferences.setAccentPreset(it) },
-                                onTextSizeChange = { preferences.setTextSizePreset(it) },
                                 onShowIconsChange = { preferences.setShowAppIcons(it) },
                                 onUse24HourChange = { preferences.setUse24HourClock(it) },
                                 onDimAlphaChange = { preferences.setWallpaperDimAlpha(it) },
@@ -463,6 +468,7 @@ class MainActivity : ComponentActivity() {
                         if (currentScreen != LauncherScreen.SETTINGS) {
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
+                                fontPreset = settings.fontPreset,
                                 showLetters = currentScreen == LauncherScreen.DRAWER,
                                 onScrubLetter = { letter ->
                                     drawerAutoFocusSearch = false

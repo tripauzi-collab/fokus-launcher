@@ -13,16 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,12 +40,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.LauncherSettings
-import com.fokus.launcher.ui.theme.JakartaFontFamily
+import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlin.math.abs
 
 @Immutable
@@ -106,6 +106,7 @@ fun AppDrawerScreen(
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
+    val activeFont = remember(settings.fontPreset) { resolveFontFamily(settings.fontPreset) }
 
     val favoriteSet = remember(settings.favoritePackages) {
         settings.favoritePackages.toHashSet()
@@ -121,9 +122,6 @@ fun AppDrawerScreen(
         }
     }
 
-    // Silky damped smooth scroll instead of stiff 1-frame teleporting:
-    // - Short distances (<=10 rows): smooth animateScrollToItem directly
-    // - Long jumps (>10 rows): land 5 rows away then smoothly glide the final rows into place!
     LaunchedEffect(scrubLetter, scrubTick) {
         if (scrubLetter != null) {
             if (query.isNotEmpty()) query = ""
@@ -153,11 +151,12 @@ fun AppDrawerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(top = 12.dp, bottom = 8.dp)
     ) {
+        // Ultra-clean Minimalist Top Bar (custom 1.9dp stroke icons)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -166,9 +165,10 @@ fun AppDrawerScreen(
         ) {
             IconButton(onClick = onClose) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    painter = painterResource(id = R.drawable.ic_back_clean),
                     contentDescription = "Kembali",
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
@@ -178,12 +178,17 @@ fun AppDrawerScreen(
                 placeholder = {
                     Text(
                         text = "Cari ${allApps.size} aplikasi...",
-                        fontFamily = JakartaFontFamily,
-                        fontSize = 14.5.sp
+                        fontFamily = activeFont,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 },
                 leadingIcon = {
-                    Icon(Icons.Outlined.Search, contentDescription = null)
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_search_clean),
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
                 },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -205,9 +210,10 @@ fun AppDrawerScreen(
 
             IconButton(onClick = onOpenSettings) {
                 Icon(
-                    imageVector = Icons.Outlined.Settings,
+                    painter = painterResource(id = R.drawable.ic_tune_clean),
                     contentDescription = "Pengaturan",
-                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.88f),
+                    modifier = Modifier.size(21.dp)
                 )
             }
         }
@@ -242,12 +248,12 @@ fun AppDrawerScreen(
                         Text(
                             text = entry.letter.toString(),
                             color = MaterialTheme.colorScheme.primary,
-                            fontFamily = JakartaFontFamily,
-                            fontSize = 15.sp,
+                            fontFamily = activeFont,
+                            fontSize = (settings.menuFontSizeSp * 0.92f).coerceIn(14f, 24f).sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp,
+                            letterSpacing = 1.6.sp,
                             modifier = Modifier
-                                .padding(start = 4.dp, top = 18.dp, bottom = 6.dp)
+                                .padding(start = 4.dp, top = 20.dp, bottom = 6.dp)
                                 .graphicsLayer {
                                     val s = 1f + (0.28f * sectionEmphasis)
                                     scaleX = s
@@ -265,7 +271,10 @@ fun AppDrawerScreen(
                             isFavorite = app.packageName in favoriteSet,
                             showIcon = settings.showAppIcons,
                             iconStyle = settings.iconStyle,
-                            textScale = settings.textSizePreset.scale,
+                            iconSizeDp = settings.iconSizeDp,
+                            fontPreset = settings.fontPreset,
+                            fontWeightPreset = settings.fontWeightPreset,
+                            fontSizeSp = settings.menuFontSizeSp,
                             onClick = {
                                 onLaunchApp(app)
                                 onClose()

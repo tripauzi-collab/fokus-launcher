@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -29,16 +26,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
+import com.fokus.launcher.data.FontPreset
+import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.IconStyle
-import com.fokus.launcher.ui.theme.JakartaFontFamily
+import com.fokus.launcher.ui.theme.resolveFontFamily
 
-private val OriginalIconClipShape = RoundedCornerShape(10.dp)
+private val OriginalIconClipShape = RoundedCornerShape(11.dp)
 private val RowClipShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -48,7 +46,10 @@ fun AppRow(
     isFavorite: Boolean,
     showIcon: Boolean,
     iconStyle: IconStyle,
-    textScale: Float,
+    iconSizeDp: Float,
+    fontPreset: FontPreset,
+    fontWeightPreset: FontWeightPreset,
+    fontSizeSp: Float,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHideApp: () -> Unit,
@@ -57,6 +58,7 @@ fun AppRow(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val fontFamily = remember(fontPreset) { resolveFontFamily(fontPreset) }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -75,7 +77,7 @@ fun AppRow(
                 val bitmap = app.iconBitmap
                 if (bitmap != null) {
                     val iconModifier = Modifier
-                        .size((38f * textScale).dp)
+                        .size(iconSizeDp.dp)
                         .then(
                             if (iconStyle == IconStyle.ORIGINAL) Modifier.clip(OriginalIconClipShape)
                             else Modifier
@@ -91,10 +93,10 @@ fun AppRow(
 
             Text(
                 text = app.label,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.94f),
-                fontFamily = JakartaFontFamily,
-                fontSize = (15.5f * textScale).sp,
-                fontWeight = if (isFavorite) FontWeight.Medium else FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.96f),
+                fontFamily = fontFamily,
+                fontSize = fontSizeSp.sp,
+                fontWeight = fontWeightPreset.weight,
                 letterSpacing = 0.2.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -112,7 +114,7 @@ fun AppRow(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_pin),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     },
                     onClick = {
@@ -126,7 +128,7 @@ fun AppRow(
                         Icon(
                             painter = painterResource(id = R.drawable.ic_hide),
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     },
                     onClick = {
@@ -136,7 +138,13 @@ fun AppRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Info Aplikasi") },
-                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_info_clean),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onAppInfo()
@@ -144,7 +152,13 @@ fun AppRow(
                 )
                 DropdownMenuItem(
                     text = { Text("Uninstall") },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_trash_clean),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
                     onClick = {
                         menuExpanded = false
                         onUninstall()

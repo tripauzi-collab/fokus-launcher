@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AccentPreset
+import com.fokus.launcher.data.FontPreset
 import com.fokus.launcher.data.ThemeMode
 
 val JakartaFontFamily = FontFamily(
@@ -22,14 +23,43 @@ val JakartaFontFamily = FontFamily(
     Font(R.font.jakarta_bold, FontWeight.Bold)
 )
 
+val SoraFontFamily = FontFamily(
+    Font(R.font.sora_semibold, FontWeight.Normal),
+    Font(R.font.sora_semibold, FontWeight.Medium),
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_extrabold, FontWeight.Bold)
+)
+
+val SpaceGroteskFontFamily = FontFamily(
+    Font(R.font.space_grotesk_medium, FontWeight.Normal),
+    Font(R.font.space_grotesk_medium, FontWeight.Medium),
+    Font(R.font.space_grotesk_bold, FontWeight.SemiBold),
+    Font(R.font.space_grotesk_bold, FontWeight.Bold)
+)
+
 val DisplayBoldFontFamily = FontFamily(
+    Font(R.font.montserrat_bold, FontWeight.Normal),
+    Font(R.font.montserrat_bold, FontWeight.Medium),
+    Font(R.font.montserrat_bold, FontWeight.SemiBold),
     Font(R.font.montserrat_bold, FontWeight.Bold)
 )
 
 val OswaldFontFamily = FontFamily(
     Font(R.font.oswald_light, FontWeight.Light),
+    Font(R.font.oswald_light, FontWeight.Normal),
+    Font(R.font.oswald_bold, FontWeight.Medium),
+    Font(R.font.oswald_bold, FontWeight.SemiBold),
     Font(R.font.oswald_bold, FontWeight.Bold)
 )
+
+fun resolveFontFamily(preset: FontPreset): FontFamily = when (preset) {
+    FontPreset.JAKARTA -> JakartaFontFamily
+    FontPreset.SORA -> SoraFontFamily
+    FontPreset.SPACE_GROTESK -> SpaceGroteskFontFamily
+    FontPreset.MONTSERRAT -> DisplayBoldFontFamily
+    FontPreset.OSWALD -> OswaldFontFamily
+    FontPreset.MONOSPACE -> FontFamily.Monospace
+}
 
 private val FokusTypography = Typography(
     displayLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold),
@@ -67,9 +97,9 @@ fun FokusLauncherTheme(
             onPrimary = Color(0xFF0A0A0A),
             background = Color(0xFF060606),
             onBackground = Color(0xFFF6F4F0),
-            surface = Color(0xFF101010),
+            surface = Color(0xFF101012),
             onSurface = Color(0xFFF6F4F0),
-            surfaceVariant = Color(0xFF1C1C1C),
+            surfaceVariant = Color(0xFF1A1A1E),
             onSurfaceVariant = Color(0xFFA1A1AA)
         )
         useDark -> darkColorScheme(

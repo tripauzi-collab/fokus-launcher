@@ -44,7 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fokus.launcher.ui.theme.JakartaFontFamily
+import com.fokus.launcher.data.FontPreset
+import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -57,6 +58,7 @@ import kotlin.math.roundToInt
 @Composable
 fun NiagaraAlphabetRail(
     letters: List<Char>,
+    fontPreset: FontPreset,
     showLetters: Boolean,
     onScrubLetter: (Char) -> Unit,
     onScrubActiveChange: (Boolean) -> Unit,
@@ -64,6 +66,7 @@ fun NiagaraAlphabetRail(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val railFont = remember(fontPreset) { resolveFontFamily(fontPreset) }
 
     var railHeightPx by remember { mutableIntStateOf(1) }
     var isScrubbing by remember { mutableStateOf(false) }
@@ -166,7 +169,7 @@ fun NiagaraAlphabetRail(
                         Text(
                             text = activeLetter?.toString() ?: "",
                             color = MaterialTheme.colorScheme.onPrimary,
-                            fontFamily = JakartaFontFamily,
+                            fontFamily = railFont,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -207,7 +210,7 @@ fun NiagaraAlphabetRail(
                             } else {
                                 MaterialTheme.colorScheme.onBackground
                             },
-                            fontFamily = JakartaFontFamily,
+                            fontFamily = railFont,
                             fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                             modifier = Modifier.graphicsLayer {
