@@ -106,6 +106,7 @@ data class LauncherSettings(
     val edgeNavGesturesEnabled: Boolean = true,
     val edgeGestureSensitivityDp: Float = 20.0f,
     val hideGlobalNavBar: Boolean = false,
+    val swipeSwitchTemplate: Boolean = true,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
@@ -171,6 +172,7 @@ class LauncherPreferences(context: Context) {
             edgeNavGesturesEnabled = prefs.getBoolean(KEY_EDGE_NAV_GESTURES, true),
             edgeGestureSensitivityDp = prefs.getFloat(KEY_EDGE_SENSITIVITY, 20.0f).coerceIn(14f, 32f),
             hideGlobalNavBar = prefs.getBoolean(KEY_HIDE_GLOBAL_NAV_BAR, false),
+            swipeSwitchTemplate = prefs.getBoolean(KEY_SWIPE_SWITCH_TEMPLATE, true),
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -205,6 +207,7 @@ class LauncherPreferences(context: Context) {
             .putBoolean(KEY_EDGE_NAV_GESTURES, next.edgeNavGesturesEnabled)
             .putFloat(KEY_EDGE_SENSITIVITY, next.edgeGestureSensitivityDp)
             .putBoolean(KEY_HIDE_GLOBAL_NAV_BAR, next.hideGlobalNavBar)
+            .putBoolean(KEY_SWIPE_SWITCH_TEMPLATE, next.swipeSwitchTemplate)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
@@ -220,6 +223,13 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
             .putInt(KEY_WIDGET_ID, next.pinnedWidgetId)
             .apply()
+    }
+
+    fun cycleTemplate(delta: Int) {
+        val entries = LauncherTemplate.entries
+        val currentIdx = entries.indexOf(_settings.value.template).coerceAtLeast(0)
+        val nextIdx = ((currentIdx + delta) % entries.size + entries.size) % entries.size
+        applyTemplate(entries[nextIdx])
     }
 
     fun applyTemplate(template: LauncherTemplate) = update { current ->
@@ -286,6 +296,7 @@ class LauncherPreferences(context: Context) {
     fun setEdgeNavGesturesEnabled(enabled: Boolean) = update { it.copy(edgeNavGesturesEnabled = enabled) }
     fun setEdgeGestureSensitivityDp(dp: Float) = update { it.copy(edgeGestureSensitivityDp = dp.coerceIn(14f, 32f)) }
     fun setHideGlobalNavBar(hide: Boolean) = update { it.copy(hideGlobalNavBar = hide) }
+    fun setSwipeSwitchTemplate(enabled: Boolean) = update { it.copy(swipeSwitchTemplate = enabled) }
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
     fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
@@ -318,6 +329,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_EDGE_NAV_GESTURES = "edge_nav_gestures"
         private const val KEY_EDGE_SENSITIVITY = "edge_gesture_sensitivity"
         private const val KEY_HIDE_GLOBAL_NAV_BAR = "hide_global_nav_bar"
+        private const val KEY_SWIPE_SWITCH_TEMPLATE = "swipe_switch_template"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"

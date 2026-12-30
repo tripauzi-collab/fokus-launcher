@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +67,7 @@ fun AppRow(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var confirmHide by remember { mutableStateOf(false) }
     val fontFamily = remember(fontPreset) { resolveFontFamily(fontPreset) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -148,20 +151,6 @@ fun AppRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Sembunyikan Aplikasi") },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_hide),
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onHideApp()
-                    }
-                )
-                DropdownMenuItem(
                     text = { Text("Info Aplikasi") },
                     leadingIcon = {
                         Icon(
@@ -173,6 +162,20 @@ fun AppRow(
                     onClick = {
                         menuExpanded = false
                         onAppInfo()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Sembunyikan Aplikasi") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_hide),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        confirmHide = true
                     }
                 )
                 DropdownMenuItem(
@@ -190,6 +193,31 @@ fun AppRow(
                     }
                 )
             }
+        }
+
+        if (confirmHide) {
+            AlertDialog(
+                onDismissRequest = { confirmHide = false },
+                title = { Text("Sembunyikan ${app.label}?") },
+                text = {
+                    Text("Aplikasi akan disembunyikan dari layar utama & App Drawer. Kamu bisa memunculkannya lagi kapan saja di Pengaturan → Widget & Aplikasi Tersembunyi.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmHide = false
+                            onHideApp()
+                        }
+                    ) {
+                        Text("Sembunyikan")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmHide = false }) {
+                        Text("Batal")
+                    }
+                }
+            )
         }
     }
 }

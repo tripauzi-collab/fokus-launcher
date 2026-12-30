@@ -107,12 +107,14 @@ fun SettingsScreen(
     isAccessibilityEnabled: Boolean,
     hasWriteSecureSettings: Boolean,
     isGlobalNavBarHidden: Boolean,
+    isPlayDistribution: Boolean,
     currentVersion: String,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
     availableUpdate: UpdateInfo?,
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
+    onSwipeSwitchTemplateChange: (Boolean) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     onAnimateIconsChange: (Boolean) -> Unit,
     onFontPresetChange: (FontPreset) -> Unit,
@@ -143,6 +145,7 @@ fun SettingsScreen(
     onUnhideApp: (String) -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (UpdateInfo) -> Unit,
+    onOpenPlayStoreUpdate: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -218,6 +221,7 @@ fun SettingsScreen(
                 SettingsPage.TEMPLATES -> TemplatesSubPage(
                     settings = settings,
                     onApplyTemplate = onApplyTemplate,
+                    onSwipeSwitchTemplateChange = onSwipeSwitchTemplateChange,
                     onUserNameChange = onUserNameChange,
                     onLocationTagChange = onLocationTagChange,
                     onUseBuiltInWallpaperChange = onUseBuiltInWallpaperChange,
@@ -252,6 +256,7 @@ fun SettingsScreen(
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     hasWriteSecureSettings = hasWriteSecureSettings,
                     isGlobalNavBarHidden = isGlobalNavBarHidden,
+                    isPlayDistribution = isPlayDistribution,
                     onHideNavBarChange = onHideNavBarChange,
                     onEdgeNavGesturesChange = onEdgeNavGesturesChange,
                     onEdgeSensitivityChange = onEdgeSensitivityChange,
@@ -273,12 +278,14 @@ fun SettingsScreen(
 
                 SettingsPage.SYSTEM -> SystemUpdateSubPage(
                     currentVersion = currentVersion,
+                    isPlayDistribution = isPlayDistribution,
                     isCheckingUpdate = isCheckingUpdate,
                     updateStatusMessage = updateStatusMessage,
                     availableUpdate = availableUpdate,
                     downloadProgress = downloadProgress,
                     onCheckUpdate = onCheckUpdate,
                     onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+                    onOpenPlayStoreUpdate = onOpenPlayStoreUpdate,
                     onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings
                 )
             }
@@ -468,6 +475,7 @@ private fun SettingsHubPage(
 private fun TemplatesSubPage(
     settings: LauncherSettings,
     onApplyTemplate: (LauncherTemplate) -> Unit,
+    onSwipeSwitchTemplateChange: (Boolean) -> Unit,
     onUserNameChange: (String) -> Unit,
     onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
@@ -480,6 +488,18 @@ private fun TemplatesSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Geser Kiri/Kanan Ganti Template",
+                    subtitle = "Geser horizontal di area atas layar utama untuk langsung pindah tema tanpa masuk Pengaturan",
+                    checked = settings.swipeSwitchTemplate,
+                    onCheckedChange = onSwipeSwitchTemplateChange
+                )
+            }
+        }
+
         item { SectionLabel("PILIH TEMPLATE (4 DESAIN)") }
 
         items(LauncherTemplate.entries.size) { index ->
@@ -1049,6 +1069,7 @@ private fun GesturesSubPage(
     isAccessibilityEnabled: Boolean,
     hasWriteSecureSettings: Boolean,
     isGlobalNavBarHidden: Boolean,
+    isPlayDistribution: Boolean,
     onHideNavBarChange: (Boolean) -> Unit,
     onEdgeNavGesturesChange: (Boolean) -> Unit,
     onEdgeSensitivityChange: (Float) -> Unit,
@@ -1061,6 +1082,9 @@ private fun GesturesSubPage(
 ) {
     val context = LocalContext.current
     var copiedLabel by remember { mutableStateOf<String?>(null) }
+    val grantCmd = remember(context.packageName) {
+        HyperOsNavHelper.grantPermissionCmd(context.packageName)
+    }
 
     fun copyCommand(label: String, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -1165,10 +1189,9 @@ private fun GesturesSubPage(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "• Geser dari tepi Kiri / Kanan ke dalam → Kembali (Back)\n" +
-                                    "• Geser ke atas dari tepi Bawah tengah → Home\n" +
-                                    "• Geser ke atas & TAHAN sebentar → Recent Apps\n" +
-                                    "• Di Home/Drawer, sisi kanan otomatis mengalah ke Niagara Alphabet Rail",
+                                text = "• Di aplikasi lain: geser tepi Kiri/Kanan → Back, geser Bawah → Home, geser Bawah & tahan → Recent Apps\n" +
+                                    "• Di Home & App Drawer: tepi Kiri & Kanan bawah otomatis jadi Niagara Alphabet Scrubber (nyaman tangan kiri & kanan!)\n" +
+                                    "• Geser horizontal di area atas Home → langsung ganti Template",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp,
                                 lineHeight = 17.sp
@@ -1179,76 +1202,71 @@ private fun GesturesSubPage(
             }
         }
 
-        item { SectionLabel("HILANGKAN 3 TOMBOL DI SEMUA APP (HYPEROS / POCO)") }
+        if (!isPlayDistribution) {
+            item { SectionLabel("HILANGKAN 3 TOMBOL DI SEMUA APP (HYPEROS / POCO)") }
 
-        item {
-            SettingsCardContainer {
-                if (hasWriteSecureSettings) {
-                    val canToggleGlobal = isAccessibilityEnabled && settings.edgeNavGesturesEnabled
-                    ToggleRow(
-                        title = "Sembunyikan 3 Tombol di Semua Aplikasi",
-                        subtitle = if (canToggleGlobal) {
-                            "Aktifkan force_fsg_nav_bar di HyperOS agar 3 tombol hilang sampai ke dalam WA, IG, Chrome, dll."
-                        } else {
-                            "Nyalakan Aksesibilitas & Navigasi Gesture Tepi dulu sebelum menyembunyikan tombol sistem"
-                        },
-                        checked = settings.hideGlobalNavBar || isGlobalNavBarHidden,
-                        onCheckedChange = { wantHide ->
-                            if (!wantHide || canToggleGlobal) {
-                                onHideGlobalNavBarChange(wantHide)
+            item {
+                SettingsCardContainer {
+                    if (hasWriteSecureSettings) {
+                        val canToggleGlobal = isAccessibilityEnabled && settings.edgeNavGesturesEnabled
+                        ToggleRow(
+                            title = "Sembunyikan 3 Tombol di Semua Aplikasi",
+                            subtitle = if (canToggleGlobal) {
+                                "Aktifkan force_fsg_nav_bar di HyperOS agar 3 tombol hilang sampai ke dalam WA, IG, Chrome, dll."
+                            } else {
+                                "Nyalakan Aksesibilitas & Navigasi Gesture Tepi dulu sebelum menyembunyikan tombol sistem"
+                            },
+                            checked = settings.hideGlobalNavBar || isGlobalNavBarHidden,
+                            onCheckedChange = { wantHide ->
+                                if (!wantHide || canToggleGlobal) {
+                                    onHideGlobalNavBarChange(wantHide)
+                                }
+                            }
+                        )
+                    } else {
+                        Text(
+                            text = "HyperOS mengunci 3 tombol bawah di dalam aplikasi lain (WA, IG, dll.) saat memakai launcher pihak ketiga. Untuk menyembunyikannya tanpa root, jalankan 1 perintah lewat aplikasi Shizuku / aShell di HP (atau ADB PC):",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            color = Color(0xFF09090C),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                        ) {
+                            Text(
+                                text = grantCmd,
+                                color = Color(0xFF4ADE80),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { copyCommand("izin", grantCmd) }
+                            ) {
+                                Text(
+                                    text = if (copiedLabel == "izin") "Tersalin ✓" else "Salin Perintah Izin",
+                                    fontSize = 12.sp
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { copyCommand("langsung", HyperOsNavHelper.DIRECT_HIDE_CMD) }
+                            ) {
+                                Text(
+                                    text = if (copiedLabel == "langsung") "Tersalin ✓" else "Salin Hide Langsung",
+                                    fontSize = 12.sp
+                                )
                             }
                         }
-                    )
-                } else {
-                    Text(
-                        text = "HyperOS mengunci 3 tombol bawah di dalam aplikasi lain (WA, IG, dll.) saat memakai launcher pihak ketiga. Untuk menyembunyikannya tanpa root, jalankan 1 perintah lewat aplikasi Shizuku / aShell di HP (atau ADB PC):",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        color = Color(0xFF09090C),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                    ) {
-                        Text(
-                            text = HyperOsNavHelper.GRANT_PERMISSION_CMD,
-                            color = Color(0xFF4ADE80),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.padding(12.dp)
-                        )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { copyCommand("izin", HyperOsNavHelper.GRANT_PERMISSION_CMD) }
-                        ) {
-                            Text(
-                                text = if (copiedLabel == "izin") "Tersalin ✓" else "Salin Perintah Izin",
-                                fontSize = 12.sp
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { copyCommand("langsung", HyperOsNavHelper.DIRECT_HIDE_CMD) }
-                        ) {
-                            Text(
-                                text = if (copiedLabel == "langsung") "Tersalin ✓" else "Salin Hide Langsung",
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Setelah perintah izin dijalankan sekali, saklar otomatis langsung muncul di sini & Fokus Launcher akan menjaga 3 tombol tetap tersembunyi.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
-                    )
                 }
             }
         }
@@ -1364,12 +1382,14 @@ private fun WidgetsAppsSubPage(
 @Composable
 private fun SystemUpdateSubPage(
     currentVersion: String,
+    isPlayDistribution: Boolean,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
     availableUpdate: UpdateInfo?,
     downloadProgress: Float?,
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (UpdateInfo) -> Unit,
+    onOpenPlayStoreUpdate: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit
 ) {
     LazyColumn(
@@ -1379,7 +1399,7 @@ private fun SystemUpdateSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
-        item { SectionLabel("UPDATE LANGSUNG DARI APLIKASI") }
+        item { SectionLabel(if (isPlayDistribution) "UPDATE RESMI GOOGLE PLAY" else "UPDATE LANGSUNG DARI APLIKASI") }
 
         item {
             SettingsCardContainer {
@@ -1390,42 +1410,55 @@ private fun SystemUpdateSubPage(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Pembaruan diambil langsung dari GitHub Releases (R8 ringan & aman).",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (updateStatusMessage != null) {
+                if (isPlayDistribution) {
                     Text(
-                        text = updateStatusMessage,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
+                        text = "Terpasang melalui Google Play Store (Internal Testing). Pembaruan dikelola resmi & aman lewat Play Store.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                if (downloadProgress != null) {
-                    LinearProgressIndicator(
-                        progress = { downloadProgress },
-                        modifier = Modifier.fillMaxWidth()
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = onOpenPlayStoreUpdate) {
+                        Text("Cek Update di Play Store")
+                    }
+                } else {
+                    Text(
+                        text = "Pembaruan diambil langsung dari GitHub Releases (R8 ringan & aman).",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = onCheckUpdate,
-                        enabled = !isCheckingUpdate && downloadProgress == null
-                    ) {
-                        Text(if (isCheckingUpdate) "Mengecek..." else "Cek Update")
+                    if (updateStatusMessage != null) {
+                        Text(
+                            text = updateStatusMessage,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    if (availableUpdate != null && downloadProgress == null) {
-                        Button(onClick = { onDownloadAndInstallUpdate(availableUpdate) }) {
-                            Text("Install v${availableUpdate.latestVersion}")
+                    if (downloadProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { downloadProgress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            enabled = !isCheckingUpdate && downloadProgress == null
+                        ) {
+                            Text(if (isCheckingUpdate) "Mengecek..." else "Cek Update")
+                        }
+
+                        if (availableUpdate != null && downloadProgress == null) {
+                            Button(onClick = { onDownloadAndInstallUpdate(availableUpdate) }) {
+                                Text("Install v${availableUpdate.latestVersion}")
+                            }
                         }
                     }
                 }

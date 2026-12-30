@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.fokus.launcher"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.fokus.launcher"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 10
-        versionName = "2.6.0"
+        targetSdk = 36
+        versionCode = 11
+        versionName = "2.7.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -33,13 +33,52 @@ android {
                 }
             }
         }
+
+        create("playUpload") {
+            val playKsPath = System.getenv("FOKUS_PLAY_KEYSTORE_PATH")
+            val playKsPass = System.getenv("FOKUS_PLAY_KEYSTORE_PASS")
+            val playAlias = System.getenv("FOKUS_PLAY_KEY_ALIAS")
+            val playKeyPass = System.getenv("FOKUS_PLAY_KEY_PASS")
+            if (!playKsPath.isNullOrBlank() &&
+                !playKsPass.isNullOrBlank() &&
+                !playAlias.isNullOrBlank() &&
+                !playKeyPass.isNullOrBlank()
+            ) {
+                val ksFile = file(playKsPath)
+                if (ksFile.exists()) {
+                    storeFile = ksFile
+                    storePassword = playKsPass
+                    keyAlias = playAlias
+                    keyPassword = playKeyPass
+                }
+            }
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            applicationId = "com.fokus.launcher"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "false")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+
+        create("play") {
+            dimension = "distribution"
+            applicationId = "id.tripauzi.fokuslauncher"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "true")
+            val playSigning = signingConfigs.getByName("playUpload")
+            if (playSigning.storeFile != null) {
+                signingConfig = playSigning
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -58,6 +97,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

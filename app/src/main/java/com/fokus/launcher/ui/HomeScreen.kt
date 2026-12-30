@@ -2,12 +2,21 @@ package com.fokus.launcher.ui
 
 import android.appwidget.AppWidgetHostView
 import android.view.ViewGroup
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -39,10 +49,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +69,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -64,6 +78,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +94,7 @@ import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.ui.theme.DisplayBoldFontFamily
 import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.OswaldFontFamily
+import kotlinx.coroutines.delay
 
 @Immutable
 data class HomeClockData(
@@ -115,6 +131,7 @@ fun HomeScreen(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onSwipeTemplate: (Int) -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
@@ -124,10 +141,26 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     val swipeThresholdPx = remember(density) { with(density) { 40.dp.toPx() } }
+    val horizSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
+    val edgeGuardPx = remember(density) { with(density) { 36.dp.toPx() } }
 
     var nestedAccumY by remember { mutableFloatStateOf(0f) }
     var nestedGestureFired by remember { mutableStateOf(false) }
+
+    // Brief 1.3s floating template pill after horizontal swipe (0% idle CPU after fade-out)
+    var templateSwipeTick by remember { mutableIntStateOf(0) }
+    var lastSwipeDir by remember { mutableIntStateOf(1) }
+    var showTemplatePill by remember { mutableStateOf(false) }
+
+    LaunchedEffect(templateSwipeTick) {
+        if (templateSwipeTick > 0) {
+            showTemplatePill = true
+            delay(1300L)
+            showTemplatePill = false
+        }
+    }
 
     val homeNestedScroll = remember(swipeThresholdPx, onSwipeUp, onSwipeDown) {
         object : NestedScrollConnection {
@@ -188,6 +221,50 @@ fun HomeScreen(
                     onLongPress = { onOpenSettings() }
                 )
             }
+            // Dedicated Horizontal Theme-Switch Swipe Zone (upper 62% of screen, safely inset from left/right edges)
+            .pointerInput(settings.swipeSwitchTemplate, horizSwipeThresholdPx, edgeGuardPx, onSwipeTemplate) {
+                if (!settings.swipeSwitchTemplate) return@pointerInput
+                var totalX = 0f
+                var inThemeZone = false
+                var fired = false
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        totalX = 0f
+                        fired = false
+                        val inHorizSafe = startOffset.x > edgeGuardPx && startOffset.x < (size.width - edgeGuardPx)
+                        val inUpperArea = startOffset.y < (size.height * 0.62f)
+                        inThemeZone = inHorizSafe && inUpperArea
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        if (inThemeZone && !fired) {
+                            totalX += dragAmount
+                            if (totalX < -horizSwipeThresholdPx) {
+                                fired = true
+                                lastSwipeDir = 1
+                                templateSwipeTick += 1
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSwipeTemplate(1)
+                            } else if (totalX > horizSwipeThresholdPx) {
+                                fired = true
+                                lastSwipeDir = -1
+                                templateSwipeTick += 1
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSwipeTemplate(-1)
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        totalX = 0f
+                        inThemeZone = false
+                        fired = false
+                    },
+                    onDragCancel = {
+                        totalX = 0f
+                        inThemeZone = false
+                        fired = false
+                    }
+                )
+            }
             .pointerInput(settings.swipeUpAction, settings.swipeDownAction, swipeThresholdPx) {
                 var dragTotal = 0f
                 var dragFired = false
@@ -221,55 +298,119 @@ fun HomeScreen(
             .then(topSafeModifier)
             .then(bottomSafeModifier)
     ) {
-        when (settings.template) {
-            LauncherTemplate.COASTLINE_NOIR -> CoastlineNoirHome(
-                clock = clock,
-                favoriteApps = favoriteApps,
-                settings = settings,
-                widgetView = widgetView,
-                nestedScrollConnection = homeNestedScroll,
-                onLaunchApp = onLaunchApp,
-                onToggleFavorite = onToggleFavorite,
-                onHideApp = onHideApp,
-                onAppInfo = onAppInfo,
-                onUninstall = onUninstall
-            )
+        AnimatedContent(
+            targetState = settings.template,
+            transitionSpec = {
+                val enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { width ->
+                        (width * 0.10f * lastSwipeDir).toInt()
+                    }
+                val exit = fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { width ->
+                        (-width * 0.08f * lastSwipeDir).toInt()
+                    }
+                enter togetherWith exit
+            },
+            label = "home_template_switch"
+        ) { activeTemplate ->
+            when (activeTemplate) {
+                LauncherTemplate.COASTLINE_NOIR -> CoastlineNoirHome(
+                    clock = clock,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    nestedScrollConnection = homeNestedScroll,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
 
-            LauncherTemplate.CRIMSON_CARBON -> CrimsonCarbonHome(
-                clock = clock,
-                batteryPercent = batteryPercent,
-                favoriteApps = favoriteApps,
-                settings = settings,
-                widgetView = widgetView,
-                onLaunchApp = onLaunchApp,
-                onToggleFavorite = onToggleFavorite,
-                onHideApp = onHideApp,
-                onAppInfo = onAppInfo,
-                onUninstall = onUninstall
-            )
+                LauncherTemplate.CRIMSON_CARBON -> CrimsonCarbonHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
 
-            LauncherTemplate.NORDIC_FOG -> NordicFogHome(
-                clock = clock,
-                settings = settings,
-                widgetView = widgetView,
-                onMediaPrev = onMediaPrev,
-                onMediaPlayPause = onMediaPlayPause,
-                onMediaNext = onMediaNext
-            )
+                LauncherTemplate.NORDIC_FOG -> NordicFogHome(
+                    clock = clock,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onMediaPrev = onMediaPrev,
+                    onMediaPlayPause = onMediaPlayPause,
+                    onMediaNext = onMediaNext
+                )
 
-            LauncherTemplate.OBSIDIAN_PEAK -> ObsidianPeakHome(
-                clock = clock,
-                batteryPercent = batteryPercent,
-                favoriteApps = favoriteApps,
-                settings = settings,
-                widgetView = widgetView,
-                nestedScrollConnection = homeNestedScroll,
-                onLaunchApp = onLaunchApp,
-                onToggleFavorite = onToggleFavorite,
-                onHideApp = onHideApp,
-                onAppInfo = onAppInfo,
-                onUninstall = onUninstall
-            )
+                LauncherTemplate.OBSIDIAN_PEAK -> ObsidianPeakHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    nestedScrollConnection = homeNestedScroll,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+        }
+
+        // Ultra-clean 1.3s floating pill showing active template name + 4 micro dots right after swipe
+        AnimatedVisibility(
+            visible = showTemplatePill,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xFF0A0B0F).copy(alpha = 0.82f),
+                modifier = Modifier.border(
+                    width = 0.8.dp,
+                    color = Color.White.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(999.dp)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = settings.template.label,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LauncherTemplate.entries.forEach { t ->
+                            val active = t == settings.template
+                            Box(
+                                modifier = Modifier
+                                    .size(if (active) 6.dp else 4.5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) Color.White else Color.White.copy(alpha = 0.34f)
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -914,6 +1055,7 @@ private fun DockIconButton(
     onUninstall: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var confirmHide by remember { mutableStateOf(false) }
 
     Box(contentAlignment = Alignment.Center) {
         Box(
@@ -962,20 +1104,6 @@ private fun DockIconButton(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("Sembunyikan Aplikasi") },
-                    leadingIcon = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_hide),
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onHideApp()
-                    }
-                )
-                DropdownMenuItem(
                     text = { Text("Info Aplikasi") },
                     leadingIcon = {
                         Icon(
@@ -987,6 +1115,20 @@ private fun DockIconButton(
                     onClick = {
                         menuExpanded = false
                         onAppInfo()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Sembunyikan Aplikasi") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_hide),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        confirmHide = true
                     }
                 )
                 DropdownMenuItem(
@@ -1004,6 +1146,31 @@ private fun DockIconButton(
                     }
                 )
             }
+        }
+
+        if (confirmHide) {
+            AlertDialog(
+                onDismissRequest = { confirmHide = false },
+                title = { Text("Sembunyikan ${app.label}?") },
+                text = {
+                    Text("Aplikasi akan disembunyikan dari layar utama & App Drawer. Kamu bisa memunculkannya lagi kapan saja di Pengaturan → Widget & Aplikasi Tersembunyi.")
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmHide = false
+                            onHideApp()
+                        }
+                    ) {
+                        Text("Sembunyikan")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmHide = false }) {
+                        Text("Batal")
+                    }
+                }
+            )
         }
     }
 }

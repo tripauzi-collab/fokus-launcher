@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -360,12 +362,18 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
                             LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
                         }
-                        Image(
-                            painter = painterResource(id = bgRes),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        Crossfade(
+                            targetState = bgRes,
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                            label = "bg_crossfade"
+                        ) { resId ->
+                            Image(
+                                painter = painterResource(id = resId),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
 
                     val dimModifier = if (settings.wallpaperDimAlpha > 0.005f) {
@@ -389,6 +397,7 @@ class MainActivity : ComponentActivity() {
                             onAppInfo = { appRepository.openAppInfo(it) },
                             onUninstall = { appRepository.uninstallApp(it) },
                             onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
+                            onSwipeTemplate = { delta -> preferences.cycleTemplate(delta) },
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                             onMediaNext = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
@@ -457,12 +466,14 @@ class MainActivity : ComponentActivity() {
                                 isAccessibilityEnabled = isAccessibilityEnabled,
                                 hasWriteSecureSettings = hasWriteSecureSettings,
                                 isGlobalNavBarHidden = isGlobalNavBarHidden,
+                                isPlayDistribution = BuildConfig.IS_PLAY_DISTRIBUTION,
                                 currentVersion = appUpdater.getCurrentVersionName(),
                                 isCheckingUpdate = isCheckingUpdate,
                                 updateStatusMessage = updateStatusMessage,
                                 availableUpdate = availableUpdate,
                                 downloadProgress = downloadProgress,
                                 onApplyTemplate = { preferences.applyTemplate(it) },
+                                onSwipeSwitchTemplateChange = { preferences.setSwipeSwitchTemplate(it) },
                                 onIconStyleChange = { preferences.setIconStyle(it) },
                                 onAnimateIconsChange = { preferences.setAnimateIcons(it) },
                                 onFontPresetChange = { preferences.setFontPreset(it) },
@@ -498,6 +509,7 @@ class MainActivity : ComponentActivity() {
                                 onUnhideApp = { preferences.setHidden(it, false) },
                                 onCheckUpdate = { checkForAppUpdate() },
                                 onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
+                                onOpenPlayStoreUpdate = { openPlayStoreListing() },
                                 onOpenDefaultLauncherSettings = {
                                     runCatching {
                                         startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
@@ -508,10 +520,12 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (currentScreen != LauncherScreen.SETTINGS) {
+                            // Right-hand Niagara Alphabet Rail (visible in Drawer, invisible on Home)
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
                                 fontPreset = settings.fontPreset,
                                 showLetters = currentScreen == LauncherScreen.DRAWER,
+                                isLeftSide = false,
                                 hideStatusBar = settings.hideStatusBar,
                                 hideNavBar = settings.hideNavBar,
                                 onScrubLetter = { letter ->
@@ -526,6 +540,28 @@ class MainActivity : ComponentActivity() {
                                     isScrubbingRail = active
                                 },
                                 modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+
+                            // Left-hand Niagara Alphabet Rail (invisible until scrubbed — super comfy for left hand!)
+                            NiagaraAlphabetRail(
+                                letters = availableLetters,
+                                fontPreset = settings.fontPreset,
+                                showLetters = false,
+                                isLeftSide = true,
+                                hideStatusBar = settings.hideStatusBar,
+                                hideNavBar = settings.hideNavBar,
+                                onScrubLetter = { letter ->
+                                    drawerAutoFocusSearch = false
+                                    scrubLetter = letter
+                                    scrubTick += 1
+                                    if (currentScreen != LauncherScreen.DRAWER) {
+                                        currentScreen = LauncherScreen.DRAWER
+                                    }
+                                },
+                                onScrubActiveChange = { active ->
+                                    isScrubbingRail = active
+                                },
+                                modifier = Modifier.align(Alignment.BottomStart)
                             )
                         }
 
@@ -636,20 +672,54 @@ class MainActivity : ComponentActivity() {
         val service = FokusAccessibilityService.instance ?: return
         if (!isActivityResumed) {
             // Outside Fokus Launcher (WhatsApp, IG, Chrome, etc.): all 3 edges 100% active!
-            service.setLauncherEdgeSuppression(suppressRight = false, suppressBottom = false)
+            service.setLauncherEdgeSuppression(
+                suppressLeft = false,
+                suppressRight = false,
+                suppressBottom = false
+            )
             return
         }
         when (currentScreen) {
             LauncherScreen.HOME -> {
-                // Keep Home Swipe-Up (App Drawer) & invisible right edge (Niagara) conflict-free
-                service.setLauncherEdgeSuppression(suppressRight = true, suppressBottom = true)
+                // Keep Left & Right dual Niagara Alphabet Rails and Home Swipe-Up conflict-free
+                service.setLauncherEdgeSuppression(
+                    suppressLeft = true,
+                    suppressRight = true,
+                    suppressBottom = true
+                )
             }
             LauncherScreen.DRAWER -> {
-                // Keep Niagara Alphabet Rail on right edge conflict-free; left Back & bottom Home active
-                service.setLauncherEdgeSuppression(suppressRight = true, suppressBottom = false)
+                // Keep Left & Right dual Niagara Alphabet Rails active; bottom swipe-up returns Home
+                service.setLauncherEdgeSuppression(
+                    suppressLeft = true,
+                    suppressRight = true,
+                    suppressBottom = false
+                )
             }
             LauncherScreen.SETTINGS -> {
-                service.setLauncherEdgeSuppression(suppressRight = false, suppressBottom = false)
+                service.setLauncherEdgeSuppression(
+                    suppressLeft = false,
+                    suppressRight = false,
+                    suppressBottom = false
+                )
+            }
+        }
+    }
+
+    private fun openPlayStoreListing() {
+        val marketIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("market://details?id=$packageName")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+        runCatching { startActivity(marketIntent) }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                )
             }
         }
     }
@@ -713,6 +783,7 @@ class MainActivity : ComponentActivity() {
         isScrubbingRail = false
         // Re-enable all 3 system edge strips the instant user switches to another app!
         FokusAccessibilityService.instance?.setLauncherEdgeSuppression(
+            suppressLeft = false,
             suppressRight = false,
             suppressBottom = false
         )

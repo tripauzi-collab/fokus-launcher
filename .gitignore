@@ -8,3 +8,7 @@ local.properties
 captures/
 .cxx/
 .kotlin/
+*.jks
+*.keystore
+*.p12
+keystore.properties

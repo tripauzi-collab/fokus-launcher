@@ -8,10 +8,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -20,25 +22,23 @@ import android.view.WindowManager
 import kotlin.math.abs
 
 /**
- * Ultra-lightweight, zero-idle-CPU system-wide edge gesture controller using
- * TYPE_ACCESSIBILITY_OVERLAY (no SYSTEM_ALERT_WINDOW needed).
+ * Ultra-lightweight, zero-idle-CPU, crash-proof system-wide edge gesture controller
+ * using proper Android 12-16 WindowContext + TYPE_ACCESSIBILITY_OVERLAY.
  *
  * - Left / Right edge inward swipe  -> Back (GLOBAL_ACTION_BACK)
  * - Bottom center swipe up          -> Home (GLOBAL_ACTION_HOME)
  * - Bottom center swipe up & hold   -> Recent Apps (GLOBAL_ACTION_RECENTS)
- *
- * Automatically yields right & bottom edges while inside Fokus Launcher's Home/Drawer
- * so Niagara Alphabet Rail and Home Swipe-Up work with zero conflict!
  */
 class EdgeGestureOverlayManager(
-    private val context: Context,
+    private val serviceContext: Context,
     private val onBack: () -> Unit,
     private val onHome: () -> Unit,
     private val onRecents: () -> Unit
 ) {
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private var overlayContext: Context? = null
+    private var windowManager: WindowManager? = null
     private var leftStrip: EdgeTouchStripView? = null
     private var rightStrip: EdgeTouchStripView? = null
     private var bottomStrip: BottomTouchStripView? = null
@@ -46,104 +46,138 @@ class EdgeGestureOverlayManager(
 
     private var isAttached = false
     private var currentEdgeWidthDp = 20f
+    private var suppressLeftEdge = false
     private var suppressRightEdge = false
     private var suppressBottomEdge = false
 
+    private fun resolveOverlayContextAndWm(): Pair<Context, WindowManager>? {
+        return runCatching {
+            val existingCtx = overlayContext
+            val existingWm = windowManager
+            if (existingCtx != null && existingWm != null) {
+                return@runCatching existingCtx to existingWm
+            }
+
+            val ctx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val dm = serviceContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                val defaultDisplay = dm.getDisplay(Display.DEFAULT_DISPLAY)
+                if (defaultDisplay != null) {
+                    serviceContext
+                        .createDisplayContext(defaultDisplay)
+                        .createWindowContext(
+                            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                            null
+                        )
+                } else {
+                    serviceContext
+                }
+            } else {
+                serviceContext
+            }
+
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            overlayContext = ctx
+            windowManager = wm
+            ctx to wm
+        }.getOrNull()
+    }
+
     fun attach(edgeWidthDp: Float) {
-        currentEdgeWidthDp = edgeWidthDp.coerceIn(14f, 32f)
-        if (isAttached) {
-            updateEdgeWidth(currentEdgeWidthDp)
-            applyEdgeVisibility()
-            return
-        }
+        runCatching {
+            currentEdgeWidthDp = edgeWidthDp.coerceIn(14f, 32f)
+            if (isAttached) {
+                updateEdgeWidth(currentEdgeWidthDp)
+                applyEdgeVisibility()
+                return
+            }
 
-        val dm = context.resources.displayMetrics
-        val sideHeightPx = (dm.heightPixels * 0.52f).toInt().coerceAtLeast(dp(220f))
-        val sideBottomOffsetPx = dp(46f)
-        val sideWidthPx = dp(currentEdgeWidthDp)
-        val bottomWidthPx = (dm.widthPixels * 0.44f).toInt().coerceAtLeast(dp(140f))
-        val bottomHeightPx = dp(18f)
+            val (ctx, wm) = resolveOverlayContextAndWm() ?: return
 
-        val fbView = EdgeFeedbackOverlayView(context).apply {
-            visibility = View.GONE
-        }
-        val fbParams = baseOverlayParams(
-            width = WindowManager.LayoutParams.MATCH_PARENT,
-            height = WindowManager.LayoutParams.MATCH_PARENT,
-            gravity = Gravity.TOP or Gravity.START,
-            touchable = false
-        )
+            val dm = ctx.resources.displayMetrics
+            val sideHeightPx = (dm.heightPixels * 0.50f).toInt().coerceAtLeast(dp(ctx, 220f))
+            val sideBottomOffsetPx = dp(ctx, 48f)
+            val sideWidthPx = dp(ctx, currentEdgeWidthDp)
+            val bottomWidthPx = (dm.widthPixels * 0.44f).toInt().coerceAtLeast(dp(ctx, 140f))
+            val bottomHeightPx = dp(ctx, 18f)
 
-        val lStrip = EdgeTouchStripView(
-            context = context,
-            isLeftEdge = true,
-            feedbackView = fbView,
-            onTriggerBack = onBack
-        )
-        val lParams = baseOverlayParams(
-            width = sideWidthPx,
-            height = sideHeightPx,
-            gravity = Gravity.START or Gravity.BOTTOM,
-            touchable = true
-        ).apply {
-            y = sideBottomOffsetPx
-        }
+            val fbView = EdgeFeedbackOverlayView(ctx).apply {
+                visibility = View.GONE
+            }
+            val fbParams = baseOverlayParams(
+                width = WindowManager.LayoutParams.MATCH_PARENT,
+                height = WindowManager.LayoutParams.MATCH_PARENT,
+                gravity = Gravity.TOP or Gravity.START,
+                touchable = false
+            )
 
-        val rStrip = EdgeTouchStripView(
-            context = context,
-            isLeftEdge = false,
-            feedbackView = fbView,
-            onTriggerBack = onBack
-        )
-        val rParams = baseOverlayParams(
-            width = sideWidthPx,
-            height = sideHeightPx,
-            gravity = Gravity.END or Gravity.BOTTOM,
-            touchable = true
-        ).apply {
-            y = sideBottomOffsetPx
-        }
+            val lStrip = EdgeTouchStripView(
+                context = ctx,
+                isLeftEdge = true,
+                feedbackView = fbView,
+                onTriggerBack = onBack
+            )
+            val lParams = baseOverlayParams(
+                width = sideWidthPx,
+                height = sideHeightPx,
+                gravity = Gravity.START or Gravity.BOTTOM,
+                touchable = true
+            ).apply {
+                y = sideBottomOffsetPx
+            }
 
-        val bStrip = BottomTouchStripView(
-            context = context,
-            mainHandler = mainHandler,
-            feedbackView = fbView,
-            onTriggerHome = onHome,
-            onTriggerRecents = onRecents
-        )
-        val bParams = baseOverlayParams(
-            width = bottomWidthPx,
-            height = bottomHeightPx,
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            touchable = true
-        )
+            val rStrip = EdgeTouchStripView(
+                context = ctx,
+                isLeftEdge = false,
+                feedbackView = fbView,
+                onTriggerBack = onBack
+            )
+            val rParams = baseOverlayParams(
+                width = sideWidthPx,
+                height = sideHeightPx,
+                gravity = Gravity.END or Gravity.BOTTOM,
+                touchable = true
+            ).apply {
+                y = sideBottomOffsetPx
+            }
 
-        val added = runCatching {
-            windowManager.addView(fbView, fbParams)
-            windowManager.addView(lStrip, lParams)
-            windowManager.addView(rStrip, rParams)
-            windowManager.addView(bStrip, bParams)
-            true
-        }.getOrDefault(false)
+            val bStrip = BottomTouchStripView(
+                context = ctx,
+                mainHandler = mainHandler,
+                feedbackView = fbView,
+                onTriggerHome = onHome,
+                onTriggerRecents = onRecents
+            )
+            val bParams = baseOverlayParams(
+                width = bottomWidthPx,
+                height = bottomHeightPx,
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                touchable = true
+            )
 
-        if (added) {
+            wm.addView(fbView, fbParams)
+            wm.addView(lStrip, lParams)
+            wm.addView(rStrip, rParams)
+            wm.addView(bStrip, bParams)
+
             feedbackView = fbView
             leftStrip = lStrip
             rightStrip = rStrip
             bottomStrip = bStrip
             isAttached = true
             applyEdgeVisibility()
-        } else {
+        }.onFailure {
             detach()
         }
     }
 
     fun detach() {
-        mainHandler.removeCallbacksAndMessages(null)
-        safeRemove(leftStrip)
-        safeRemove(rightStrip)
-        safeRemove(bottomStrip)
-        safeRemove(feedbackView)
+        runCatching {
+            mainHandler.removeCallbacksAndMessages(null)
+            safeRemove(leftStrip)
+            safeRemove(rightStrip)
+            safeRemove(bottomStrip)
+            safeRemove(feedbackView)
+        }
         leftStrip = null
         rightStrip = null
         bottomStrip = null
@@ -152,22 +186,28 @@ class EdgeGestureOverlayManager(
     }
 
     fun updateEdgeWidth(edgeWidthDp: Float) {
-        val clamped = edgeWidthDp.coerceIn(14f, 32f)
-        if (clamped == currentEdgeWidthDp && !isAttached) return
-        currentEdgeWidthDp = clamped
-        if (!isAttached) return
-
-        val widthPx = dp(clamped)
-        updateStripWidth(leftStrip, widthPx)
-        updateStripWidth(rightStrip, widthPx)
+        runCatching {
+            val clamped = edgeWidthDp.coerceIn(14f, 32f)
+            if (clamped == currentEdgeWidthDp && !isAttached) return
+            currentEdgeWidthDp = clamped
+            if (!isAttached) return
+            val ctx = overlayContext ?: return
+            val widthPx = dp(ctx, clamped)
+            updateStripWidth(leftStrip, widthPx)
+            updateStripWidth(rightStrip, widthPx)
+        }
     }
 
-    /**
-     * Suppresses right/bottom overlays while actively on Fokus Launcher Home/Drawer
-     * so Niagara Alphabet Rail and Home Swipe-Up work cleanly with zero touch conflict.
-     */
-    fun setLauncherEdgeSuppression(suppressRight: Boolean, suppressBottom: Boolean) {
-        if (suppressRightEdge == suppressRight && suppressBottomEdge == suppressBottom) return
+    fun setLauncherEdgeSuppression(
+        suppressLeft: Boolean,
+        suppressRight: Boolean,
+        suppressBottom: Boolean
+    ) {
+        if (suppressLeftEdge == suppressLeft &&
+            suppressRightEdge == suppressRight &&
+            suppressBottomEdge == suppressBottom
+        ) return
+        suppressLeftEdge = suppressLeft
         suppressRightEdge = suppressRight
         suppressBottomEdge = suppressBottom
         applyEdgeVisibility()
@@ -175,22 +215,27 @@ class EdgeGestureOverlayManager(
 
     private fun applyEdgeVisibility() {
         if (!isAttached) return
-        rightStrip?.visibility = if (suppressRightEdge) View.GONE else View.VISIBLE
-        bottomStrip?.visibility = if (suppressBottomEdge) View.GONE else View.VISIBLE
+        runCatching {
+            leftStrip?.visibility = if (suppressLeftEdge) View.GONE else View.VISIBLE
+            rightStrip?.visibility = if (suppressRightEdge) View.GONE else View.VISIBLE
+            bottomStrip?.visibility = if (suppressBottomEdge) View.GONE else View.VISIBLE
+        }
     }
 
     private fun updateStripWidth(view: View?, widthPx: Int) {
+        val wm = windowManager ?: return
         if (view == null) return
         val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
         if (lp.width != widthPx) {
             lp.width = widthPx
-            runCatching { windowManager.updateViewLayout(view, lp) }
+            runCatching { wm.updateViewLayout(view, lp) }
         }
     }
 
     private fun safeRemove(view: View?) {
+        val wm = windowManager ?: return
         if (view != null) {
-            runCatching { windowManager.removeViewImmediate(view) }
+            runCatching { wm.removeViewImmediate(view) }
         }
     }
 
@@ -202,8 +247,7 @@ class EdgeGestureOverlayManager(
     ): WindowManager.LayoutParams {
         var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         if (!touchable) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
@@ -222,17 +266,14 @@ class EdgeGestureOverlayManager(
         }
     }
 
-    private fun dp(value: Float): Int {
+    private fun dp(ctx: Context, value: Float): Int {
         return TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             value,
-            context.resources.displayMetrics
+            ctx.resources.displayMetrics
         ).toInt().coerceAtLeast(1)
     }
 
-    /* =========================================================================
-     * SIDE EDGE TOUCH STRIP (LEFT / RIGHT SWIPE INWARD -> BACK)
-     * ========================================================================= */
     @SuppressLint("ViewConstructor")
     private class EdgeTouchStripView(
         context: Context,
@@ -255,74 +296,73 @@ class EdgeGestureOverlayManager(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    tracking = true
-                    armed = false
-                    return true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    if (!tracking) return false
-                    val dx = event.rawX - downRawX
-                    val dy = event.rawY - downRawY
-                    val inward = if (isLeftEdge) dx else -dx
-
-                    // Cancel if user is clearly scrolling vertically along the edge
-                    if (!armed && abs(dy) > abs(inward) * 1.45f && abs(dy) > triggerDistPx * 0.45f) {
-                        tracking = false
-                        feedbackView.clear()
-                        return false
+            return runCatching {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        tracking = true
+                        armed = false
+                        true
                     }
 
-                    if (inward > 6f) {
-                        val progress = (inward / maxDragPx).coerceIn(0f, 1f)
-                        val nowArmed = inward >= triggerDistPx
-                        if (nowArmed && !armed) {
-                            armed = true
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        } else if (!nowArmed && armed) {
-                            armed = false
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!tracking) return@runCatching false
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        val inward = if (isLeftEdge) dx else -dx
+
+                        if (!armed && abs(dy) > abs(inward) * 1.45f && abs(dy) > triggerDistPx * 0.45f) {
+                            tracking = false
+                            feedbackView.clear()
+                            return@runCatching false
                         }
-                        feedbackView.showSideIndicator(
-                            isLeft = isLeftEdge,
-                            rawY = event.rawY,
-                            progress = progress,
-                            armed = armed
-                        )
-                    } else {
+
+                        if (inward > 6f) {
+                            val progress = (inward / maxDragPx).coerceIn(0f, 1f)
+                            val nowArmed = inward >= triggerDistPx
+                            if (nowArmed && !armed) {
+                                armed = true
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            } else if (!nowArmed && armed) {
+                                armed = false
+                            }
+                            feedbackView.showSideIndicator(
+                                isLeft = isLeftEdge,
+                                rawY = event.rawY,
+                                progress = progress,
+                                armed = armed
+                            )
+                        } else {
+                            feedbackView.clear()
+                        }
+                        true
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        if (tracking && armed) {
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onTriggerBack()
+                        }
+                        tracking = false
+                        armed = false
                         feedbackView.clear()
+                        true
                     }
-                    return true
-                }
 
-                MotionEvent.ACTION_UP -> {
-                    if (tracking && armed) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onTriggerBack()
+                    MotionEvent.ACTION_CANCEL -> {
+                        tracking = false
+                        armed = false
+                        feedbackView.clear()
+                        true
                     }
-                    tracking = false
-                    armed = false
-                    feedbackView.clear()
-                    return true
-                }
 
-                MotionEvent.ACTION_CANCEL -> {
-                    tracking = false
-                    armed = false
-                    feedbackView.clear()
-                    return true
+                    else -> false
                 }
-            }
-            return super.onTouchEvent(event)
+            }.getOrDefault(false)
         }
     }
 
-    /* =========================================================================
-     * BOTTOM CENTER TOUCH STRIP (SWIPE UP -> HOME, SWIPE UP & HOLD -> RECENTS)
-     * ========================================================================= */
     @SuppressLint("ViewConstructor")
     private class BottomTouchStripView(
         context: Context,
@@ -347,88 +387,93 @@ class EdgeGestureOverlayManager(
         private var holdScheduled = false
 
         private val recentsHoldRunnable = Runnable {
-            if (tracking && homeArmed && !recentsFired) {
-                recentsFired = true
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                feedbackView.showBottomIndicator(progress = 1f, isRecentsMode = true)
-                onTriggerRecents()
+            runCatching {
+                if (tracking && homeArmed && !recentsFired) {
+                    recentsFired = true
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    feedbackView.showBottomIndicator(progress = 1f, isRecentsMode = true)
+                    onTriggerRecents()
+                }
             }
         }
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    tracking = true
-                    homeArmed = false
-                    recentsFired = false
-                    holdScheduled = false
-                    mainHandler.removeCallbacks(recentsHoldRunnable)
-                    return true
-                }
+            return runCatching {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        tracking = true
+                        homeArmed = false
+                        recentsFired = false
+                        holdScheduled = false
+                        mainHandler.removeCallbacks(recentsHoldRunnable)
+                        true
+                    }
 
-                MotionEvent.ACTION_MOVE -> {
-                    if (!tracking) return false
-                    val dyUp = downRawY - event.rawY
-                    val dx = abs(event.rawX - downRawX)
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!tracking) return@runCatching false
+                        val dyUp = downRawY - event.rawY
+                        val dx = abs(event.rawX - downRawX)
 
-                    if (dyUp > 6f && dyUp >= dx * 0.7f) {
-                        val progress = (dyUp / maxDragPx).coerceIn(0f, 1f)
-                        val nowArmed = dyUp >= triggerDistPx
-                        if (nowArmed && !homeArmed) {
-                            homeArmed = true
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        } else if (!nowArmed && homeArmed) {
+                        if (dyUp > 6f && dyUp >= dx * 0.7f) {
+                            val progress = (dyUp / maxDragPx).coerceIn(0f, 1f)
+                            val nowArmed = dyUp >= triggerDistPx
+                            if (nowArmed && !homeArmed) {
+                                homeArmed = true
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            } else if (!nowArmed && homeArmed) {
+                                homeArmed = false
+                                mainHandler.removeCallbacks(recentsHoldRunnable)
+                                holdScheduled = false
+                            }
+
+                            if (homeArmed && !holdScheduled && !recentsFired) {
+                                holdScheduled = true
+                                mainHandler.postDelayed(recentsHoldRunnable, RECENTS_HOLD_DELAY_MS)
+                            }
+
+                            feedbackView.showBottomIndicator(
+                                progress = progress,
+                                isRecentsMode = recentsFired
+                            )
+                        } else if (!recentsFired) {
                             homeArmed = false
                             mainHandler.removeCallbacks(recentsHoldRunnable)
                             holdScheduled = false
+                            feedbackView.clear()
                         }
+                        true
+                    }
 
-                        if (homeArmed && !holdScheduled && !recentsFired) {
-                            holdScheduled = true
-                            mainHandler.postDelayed(recentsHoldRunnable, RECENTS_HOLD_DELAY_MS)
-                        }
-
-                        feedbackView.showBottomIndicator(
-                            progress = progress,
-                            isRecentsMode = recentsFired
-                        )
-                    } else if (!recentsFired) {
-                        homeArmed = false
+                    MotionEvent.ACTION_UP -> {
                         mainHandler.removeCallbacks(recentsHoldRunnable)
+                        if (tracking && homeArmed && !recentsFired) {
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            onTriggerHome()
+                        }
+                        tracking = false
+                        homeArmed = false
+                        recentsFired = false
                         holdScheduled = false
                         feedbackView.clear()
+                        true
                     }
-                    return true
-                }
 
-                MotionEvent.ACTION_UP -> {
-                    mainHandler.removeCallbacks(recentsHoldRunnable)
-                    if (tracking && homeArmed && !recentsFired) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onTriggerHome()
+                    MotionEvent.ACTION_CANCEL -> {
+                        mainHandler.removeCallbacks(recentsHoldRunnable)
+                        tracking = false
+                        homeArmed = false
+                        recentsFired = false
+                        holdScheduled = false
+                        feedbackView.clear()
+                        true
                     }
-                    tracking = false
-                    homeArmed = false
-                    recentsFired = false
-                    holdScheduled = false
-                    feedbackView.clear()
-                    return true
-                }
 
-                MotionEvent.ACTION_CANCEL -> {
-                    mainHandler.removeCallbacks(recentsHoldRunnable)
-                    tracking = false
-                    homeArmed = false
-                    recentsFired = false
-                    holdScheduled = false
-                    feedbackView.clear()
-                    return true
+                    else -> false
                 }
-            }
-            return super.onTouchEvent(event)
+            }.getOrDefault(false)
         }
 
         companion object {
@@ -436,9 +481,6 @@ class EdgeGestureOverlayManager(
         }
     }
 
-    /* =========================================================================
-     * ZERO-IDLE VISUAL FEEDBACK OVERLAY (View.GONE 99.99% of the time!)
-     * ========================================================================= */
     private class EdgeFeedbackOverlayView(context: Context) : View(context) {
 
         private enum class Mode { NONE, LEFT, RIGHT, BOTTOM }
@@ -529,7 +571,6 @@ class EdgeGestureOverlayManager(
                         canvas.drawPath(tabPath, borderPaint)
                     }
 
-                    // Minimalist crisp chevron arrow inside the curved tab
                     val arrowSize = dpF(5.5f)
                     val ax = if (isLeft) peakDepth * 0.48f else w - peakDepth * 0.48f
                     arrowPath.reset()

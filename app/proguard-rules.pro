@@ -4,5 +4,7 @@
     public static ** valueOf(java.lang.String);
 }
 
-# Keep AccessibilityService intact
+# Keep AccessibilityService & EdgeGestureOverlayManager intact
 -keep class com.fokus.launcher.service.FokusAccessibilityService { *; }
+-keep class com.fokus.launcher.service.EdgeGestureOverlayManager { *; }
+-keep class com.fokus.launcher.service.EdgeGestureOverlayManager$* { *; }

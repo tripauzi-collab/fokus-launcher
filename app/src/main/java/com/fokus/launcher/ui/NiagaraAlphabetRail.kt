@@ -54,15 +54,17 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
- * Niagara-style right-edge alphabet scrubber.
- * - Hidden on Home screen, revealed smoothly in the lower ~60% of the screen inside App Drawer.
- * - Reports live scrubbing active state so the left app list animates in sync.
+ * Dual-sided Niagara-style alphabet scrubber (supports BOTH right-hand and left-hand use!).
+ * - Right side: hidden on Home, revealed cleanly in lower ~60% inside App Drawer.
+ * - Left side (`isLeftSide = true`): stays completely invisible until touched/scrubbed,
+ *   then reveals the sleek floating letter bubble & wave popping inward to the right!
  */
 @Composable
 fun NiagaraAlphabetRail(
     letters: List<Char>,
     fontPreset: FontPreset,
     showLetters: Boolean,
+    isLeftSide: Boolean = false,
     hideStatusBar: Boolean = true,
     hideNavBar: Boolean = true,
     onScrubLetter: (Char) -> Unit,
@@ -80,11 +82,17 @@ fun NiagaraAlphabetRail(
     val touchYPxState = remember { mutableFloatStateOf(0f) }
 
     val bubbleHalfPx = remember(density) { with(density) { 28.dp.toPx() } }
-    val bubbleOffsetXPx = remember(density) { with(density) { (-64).dp.roundToPx() } }
-    val maxWaveShiftPx = remember(density) { with(density) { (-22).dp.toPx() } }
+    val bubbleOffsetXPx = remember(density, isLeftSide) {
+        with(density) { (if (isLeftSide) 64 else -64).dp.roundToPx() }
+    }
+    val maxWaveShiftPx = remember(density, isLeftSide) {
+        with(density) { (if (isLeftSide) 22 else -22).dp.toPx() }
+    }
 
+    // Left rail stays invisible until actively scrubbed so UI remains clean without duplicate A-Z columns
+    val shouldDisplayLetters = if (isLeftSide) isScrubbing else (showLetters || isScrubbing)
     val railVisibilityAlpha by animateFloatAsState(
-        targetValue = if (showLetters || isScrubbing) 1f else 0f,
+        targetValue = if (shouldDisplayLetters) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "rail_visibility"
     )
@@ -100,17 +108,21 @@ fun NiagaraAlphabetRail(
         Modifier.navigationBarsPadding().padding(bottom = 26.dp)
     }
 
+    val outerAlignment = if (isLeftSide) Alignment.BottomStart else Alignment.BottomEnd
+    val innerAlignment = if (isLeftSide) Alignment.CenterStart else Alignment.CenterEnd
+    val bubbleAlignment = if (isLeftSide) Alignment.TopStart else Alignment.TopEnd
+
     Box(
         modifier = modifier
             .fillMaxHeight()
             .then(topSafeModifier)
             .then(bottomSafeModifier),
-        contentAlignment = Alignment.BottomEnd
+        contentAlignment = outerAlignment
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight(0.60f)
-                .width(if (showLetters || isScrubbing) 46.dp else 24.dp)
+                .width(if (shouldDisplayLetters) 46.dp else 26.dp)
                 .onSizeChanged { size ->
                     if (size.height > 0) railHeightPx = size.height
                 }
@@ -156,7 +168,7 @@ fun NiagaraAlphabetRail(
                         onScrubActiveChange(false)
                     }
                 },
-            contentAlignment = Alignment.CenterEnd
+            contentAlignment = innerAlignment
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = isScrubbing && activeLetter != null,
@@ -166,7 +178,7 @@ fun NiagaraAlphabetRail(
                 ),
                 exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.8f),
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(bubbleAlignment)
                     .offset {
                         val yOff = (touchYPxState.floatValue - bubbleHalfPx)
                             .coerceIn(0f, (railHeightPx - bubbleHalfPx * 2).coerceAtLeast(0f))
@@ -196,7 +208,12 @@ fun NiagaraAlphabetRail(
                 Column(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .padding(end = 9.dp, top = 4.dp, bottom = 4.dp)
+                        .padding(
+                            start = if (isLeftSide) 9.dp else 0.dp,
+                            end = if (isLeftSide) 0.dp else 9.dp,
+                            top = 4.dp,
+                            bottom = 4.dp
+                        )
                         .graphicsLayer { alpha = railVisibilityAlpha },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceEvenly
