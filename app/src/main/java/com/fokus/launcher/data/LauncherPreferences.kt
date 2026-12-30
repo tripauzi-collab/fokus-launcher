@@ -1,0 +1,159 @@
+package com.fokus.launcher.data
+
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class ThemeMode(val label: String) {
+    AMOLED("AMOLED Hitam"),
+    DARK("Gelap"),
+    SYSTEM("Ikuti Sistem"),
+    LIGHT("Terang")
+}
+
+enum class AccentPreset(val label: String, val hex: Long) {
+    MONO("Monokrom", 0xFFF5F3EF),
+    SKY("Biru Langit", 0xFF38BDF8),
+    SAGE("Hijau Sage", 0xFF4ADE80),
+    AMBER("Amber Hangat", 0xFFFBBF24),
+    ROSE("Rose Minimal", 0xFFFB7185)
+}
+
+enum class TextSizePreset(val label: String, val scale: Float) {
+    SMALL("Kecil", 0.9f),
+    MEDIUM("Sedang", 1.0f),
+    LARGE("Besar", 1.15f)
+}
+
+enum class GestureAction(val label: String) {
+    OPEN_DRAWER("Buka App Drawer"),
+    OPEN_SEARCH("Buka Pencarian"),
+    EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
+    OPEN_SETTINGS("Buka Pengaturan"),
+    NONE("Tidak Ada")
+}
+
+data class LauncherSettings(
+    val favoritePackages: List<String> = emptyList(),
+    val hiddenPackages: Set<String> = emptySet(),
+    val userName: String = "FOKUS",
+    val useBuiltInWallpaper: Boolean = true,
+    val monochromeIcons: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.AMOLED,
+    val accentPreset: AccentPreset = AccentPreset.MONO,
+    val textSizePreset: TextSizePreset = TextSizePreset.MEDIUM,
+    val showAppIcons: Boolean = true,
+    val use24HourClock: Boolean = true,
+    val wallpaperDimAlpha: Float = 0.0f,
+    val swipeUpAction: GestureAction = GestureAction.OPEN_DRAWER,
+    val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
+    val doubleTapAction: GestureAction = GestureAction.OPEN_SEARCH,
+    val pinnedWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+)
+
+class LauncherPreferences(context: Context) {
+    private val prefs = context.getSharedPreferences("fokus_launcher_prefs", Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<LauncherSettings> = _settings.asStateFlow()
+
+    private fun load(): LauncherSettings {
+        val favsRaw = prefs.getString(KEY_FAVORITES, "") ?: ""
+        val favs = favsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val hidden = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+
+        return LauncherSettings(
+            favoritePackages = favs,
+            hiddenPackages = hidden,
+            userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
+            useBuiltInWallpaper = prefs.getBoolean(KEY_BUILTIN_WALLPAPER, true),
+            monochromeIcons = prefs.getBoolean(KEY_MONO_ICONS, true),
+            themeMode = enumValueOrDefault(prefs.getString(KEY_THEME, null), ThemeMode.AMOLED),
+            accentPreset = enumValueOrDefault(prefs.getString(KEY_ACCENT, null), AccentPreset.MONO),
+            textSizePreset = enumValueOrDefault(prefs.getString(KEY_TEXT_SIZE, null), TextSizePreset.MEDIUM),
+            showAppIcons = prefs.getBoolean(KEY_SHOW_ICONS, true),
+            use24HourClock = prefs.getBoolean(KEY_24H_CLOCK, true),
+            wallpaperDimAlpha = prefs.getFloat(KEY_DIM_ALPHA, 0.0f),
+            swipeUpAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_UP, null), GestureAction.OPEN_DRAWER),
+            swipeDownAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_DOWN, null), GestureAction.EXPAND_NOTIFICATIONS),
+            doubleTapAction = enumValueOrDefault(prefs.getString(KEY_DOUBLE_TAP, null), GestureAction.OPEN_SEARCH),
+            pinnedWidgetId = prefs.getInt(KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        )
+    }
+
+    private fun update(transform: (LauncherSettings) -> LauncherSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        prefs.edit()
+            .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
+            .putStringSet(KEY_HIDDEN, next.hiddenPackages)
+            .putString(KEY_USER_NAME, next.userName)
+            .putBoolean(KEY_BUILTIN_WALLPAPER, next.useBuiltInWallpaper)
+            .putBoolean(KEY_MONO_ICONS, next.monochromeIcons)
+            .putString(KEY_THEME, next.themeMode.name)
+            .putString(KEY_ACCENT, next.accentPreset.name)
+            .putString(KEY_TEXT_SIZE, next.textSizePreset.name)
+            .putBoolean(KEY_SHOW_ICONS, next.showAppIcons)
+            .putBoolean(KEY_24H_CLOCK, next.use24HourClock)
+            .putFloat(KEY_DIM_ALPHA, next.wallpaperDimAlpha)
+            .putString(KEY_SWIPE_UP, next.swipeUpAction.name)
+            .putString(KEY_SWIPE_DOWN, next.swipeDownAction.name)
+            .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
+            .putInt(KEY_WIDGET_ID, next.pinnedWidgetId)
+            .apply()
+    }
+
+    fun toggleFavorite(packageName: String) = update { current ->
+        val nextFavs = if (packageName in current.favoritePackages) {
+            current.favoritePackages - packageName
+        } else {
+            (current.favoritePackages + packageName).take(8)
+        }
+        current.copy(favoritePackages = nextFavs)
+    }
+
+    fun setHidden(packageName: String, hidden: Boolean) = update { current ->
+        val nextHidden = if (hidden) current.hiddenPackages + packageName else current.hiddenPackages - packageName
+        val nextFavs = if (hidden) current.favoritePackages - packageName else current.favoritePackages
+        current.copy(hiddenPackages = nextHidden, favoritePackages = nextFavs)
+    }
+
+    fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
+    fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
+    fun setMonochromeIcons(mono: Boolean) = update { it.copy(monochromeIcons = mono) }
+    fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
+    fun setAccentPreset(accent: AccentPreset) = update { it.copy(accentPreset = accent) }
+    fun setTextSizePreset(preset: TextSizePreset) = update { it.copy(textSizePreset = preset) }
+    fun setShowAppIcons(show: Boolean) = update { it.copy(showAppIcons = show) }
+    fun setUse24HourClock(use24h: Boolean) = update { it.copy(use24HourClock = use24h) }
+    fun setWallpaperDimAlpha(alpha: Float) = update { it.copy(wallpaperDimAlpha = alpha.coerceIn(0f, 0.9f)) }
+    fun setSwipeUpAction(action: GestureAction) = update { it.copy(swipeUpAction = action) }
+    fun setSwipeDownAction(action: GestureAction) = update { it.copy(swipeDownAction = action) }
+    fun setDoubleTapAction(action: GestureAction) = update { it.copy(doubleTapAction = action) }
+    fun setPinnedWidgetId(widgetId: Int) = update { it.copy(pinnedWidgetId = widgetId) }
+
+    private inline fun <reified T : Enum<T>> enumValueOrDefault(name: String?, default: T): T {
+        if (name == null) return default
+        return runCatching { enumValueOf<T>(name) }.getOrDefault(default)
+    }
+
+    companion object {
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_HIDDEN = "hidden"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_BUILTIN_WALLPAPER = "builtin_wallpaper"
+        private const val KEY_MONO_ICONS = "monochrome_icons"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_ACCENT = "accent_preset"
+        private const val KEY_TEXT_SIZE = "text_size"
+        private const val KEY_SHOW_ICONS = "show_icons"
+        private const val KEY_24H_CLOCK = "clock_24h"
+        private const val KEY_DIM_ALPHA = "dim_alpha"
+        private const val KEY_SWIPE_UP = "swipe_up"
+        private const val KEY_SWIPE_DOWN = "swipe_down"
+        private const val KEY_DOUBLE_TAP = "double_tap"
+        private const val KEY_WIDGET_ID = "pinned_widget_id"
+    }
+}
