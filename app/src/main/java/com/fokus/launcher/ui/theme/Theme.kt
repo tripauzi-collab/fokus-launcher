@@ -15,10 +15,14 @@ import com.fokus.launcher.R
 import com.fokus.launcher.data.AccentPreset
 import com.fokus.launcher.data.ThemeMode
 
-val MontserratFontFamily = FontFamily(
-    Font(R.font.montserrat_light, FontWeight.Light),
-    Font(R.font.montserrat_regular, FontWeight.Normal),
-    Font(R.font.montserrat_medium, FontWeight.Medium),
+val JakartaFontFamily = FontFamily(
+    Font(R.font.jakarta_regular, FontWeight.Normal),
+    Font(R.font.jakarta_medium, FontWeight.Medium),
+    Font(R.font.jakarta_semibold, FontWeight.SemiBold),
+    Font(R.font.jakarta_bold, FontWeight.Bold)
+)
+
+val DisplayBoldFontFamily = FontFamily(
     Font(R.font.montserrat_bold, FontWeight.Bold)
 )
 
@@ -28,18 +32,18 @@ val OswaldFontFamily = FontFamily(
 )
 
 private val FokusTypography = Typography(
-    displayLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Bold),
-    displayMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Bold),
-    headlineLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Bold),
-    headlineMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Medium),
-    titleLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Medium),
-    titleMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Light),
-    labelLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Normal),
-    labelSmall = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Light)
+    displayLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold),
+    displayMedium = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold),
+    headlineLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold),
+    headlineMedium = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFamily = JakartaFontFamily, fontWeight = FontWeight.Normal)
 )
 
 @Composable
@@ -62,9 +66,9 @@ fun FokusLauncherTheme(
             primary = accent,
             onPrimary = Color(0xFF0A0A0A),
             background = Color(0xFF060606),
-            onBackground = Color(0xFFF5F3EF),
+            onBackground = Color(0xFFF6F4F0),
             surface = Color(0xFF101010),
-            onSurface = Color(0xFFF5F3EF),
+            onSurface = Color(0xFFF6F4F0),
             surfaceVariant = Color(0xFF1C1C1C),
             onSurfaceVariant = Color(0xFFA1A1AA)
         )

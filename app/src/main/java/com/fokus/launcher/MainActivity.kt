@@ -23,7 +23,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,12 +52,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.AppRepository
 import com.fokus.launcher.data.AppUpdater
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherPreferences
 import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.data.UpdateCheckResult
@@ -93,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
     private var scrubLetter by mutableStateOf<Char?>(null)
     private var scrubTick by mutableIntStateOf(0)
+    private var isScrubbingRail by mutableStateOf(false)
     private var drawerAutoFocusSearch by mutableStateOf(false)
     private var currentWidgetView by mutableStateOf<AppWidgetHostView?>(null)
     private var nowMillis by mutableStateOf(System.currentTimeMillis())
@@ -152,7 +157,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Active ONLY while resumed & screen-on (once per minute) — also refreshes battery passively
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             nowMillis = System.currentTimeMillis()
@@ -160,14 +164,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Only listens to real app installs/uninstalls (NOT noisy ACTION_PACKAGE_CHANGED!)
-    // and defers PackageManager scanning until next onResume() if paused/standby.
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val isReplacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) ?: false
             if (isReplacing && intent?.action == Intent.ACTION_PACKAGE_REMOVED) return
             if (isActivityResumed) {
-                refreshApps()
+                refreshApps(preferences.settings.value.iconStyle)
             } else {
                 packagesDirty = true
             }
@@ -194,7 +196,6 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        // Register install/uninstall receiver once for activity lifetime (defers work when paused)
         val pkgFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -202,7 +203,7 @@ class MainActivity : ComponentActivity() {
         }
         registerReceiver(packageReceiver, pkgFilter)
 
-        refreshApps()
+        refreshApps(preferences.settings.value.iconStyle)
         restoreSavedWidget()
         readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
@@ -211,8 +212,12 @@ class MainActivity : ComponentActivity() {
             val settings by preferences.settings.collectAsState()
             val view = LocalView.current
 
+            // Reload styled icon bitmaps off-main-thread whenever the user changes IconStyle
+            LaunchedEffect(settings.iconStyle) {
+                refreshApps(settings.iconStyle)
+            }
+
             // Toggle FLAG_SHOW_WALLPAPER ONLY when setting actually changes
-            // (prevents HyperOS from double-rendering system/live wallpaper behind built-in wallpaper)
             LaunchedEffect(settings.useBuiltInWallpaper) {
                 if (settings.useBuiltInWallpaper) {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
@@ -223,7 +228,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Switch status bar icon color ONLY when screen/template changes (never inside SideEffect!)
+            // Switch status bar icon color ONLY when screen/template changes
             val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
                 settings.useBuiltInWallpaper &&
                 settings.template == LauncherTemplate.NORDIC_FOG
@@ -234,7 +239,6 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = false
             }
 
-            // Memoized derived collections — zero work on animations or alphabet scrubbing
             val visibleApps = remember(allApps, settings.hiddenPackages) {
                 allApps.filterNot { it.packageName in settings.hiddenPackages }
             }
@@ -252,7 +256,6 @@ class MainActivity : ComponentActivity() {
                 buildDrawerEntries(visibleApps)
             }
 
-            // Memoized clock formatting — recalculates only once per minute or when userName/24h changes
             val clock = remember(nowMillis / 60_000L, settings.userName, settings.use24HourClock) {
                 val nowDate = Date(nowMillis)
                 val calendar = Calendar.getInstance().apply { time = nowDate }
@@ -272,6 +275,7 @@ class MainActivity : ComponentActivity() {
                 val dayFull = SimpleDateFormat("EEEE", Locale.ENGLISH).format(nowDate)
                 val dayShort = SimpleDateFormat("EEE", Locale.ENGLISH).format(nowDate)
                 val monthShort = SimpleDateFormat("MMM", Locale.ENGLISH).format(nowDate)
+                val monthFull = SimpleDateFormat("MMMM", Locale.ENGLISH).format(nowDate)
                 val monthNum = SimpleDateFormat("MM", Locale.ENGLISH).format(nowDate)
                 val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
                 val ordinal = dayOrdinal(dayOfMonth)
@@ -291,22 +295,23 @@ class MainActivity : ComponentActivity() {
                     weekdayShortText = dayShort,
                     weekdayFullText = dayFull,
                     monthShortText = monthShort,
+                    monthFullText = monthFull,
                     monthNumberText = monthNum,
                     hourText = SimpleDateFormat(hourPattern, Locale.ENGLISH).format(nowDate),
                     minuteText = SimpleDateFormat("mm", Locale.ENGLISH).format(nowDate)
                 )
             }
 
-            // GPU-only subtle depth animation for HomeScreen when Drawer opens
+            // Smooth spring depth transition for HomeScreen when Drawer/Settings opens
             val isHomeActive = currentScreen == LauncherScreen.HOME
             val homeAlpha by animateFloatAsState(
-                targetValue = if (isHomeActive) 1f else 0.25f,
-                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                targetValue = if (isHomeActive) 1f else 0.22f,
+                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
                 label = "home_alpha"
             )
             val homeScale by animateFloatAsState(
-                targetValue = if (isHomeActive) 1f else 0.96f,
-                animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                targetValue = if (isHomeActive) 1f else 0.95f,
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
                 label = "home_scale"
             )
 
@@ -315,12 +320,13 @@ class MainActivity : ComponentActivity() {
                 accentPreset = settings.accentPreset
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Built-in Template Wallpaper Layer
                     if (settings.useBuiltInWallpaper) {
                         val bgRes = when (settings.template) {
                             LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
                             LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
+                            LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
+                            LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
                         }
                         Image(
                             painter = painterResource(id = bgRes),
@@ -339,7 +345,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Box(modifier = dimModifier) {
-                        // HomeScreen stays mounted underneath for 0ms lag when entering/exiting App Drawer
                         HomeScreen(
                             clock = clock,
                             batteryPercent = batteryPercent,
@@ -365,13 +370,18 @@ class MainActivity : ComponentActivity() {
                             }
                         )
 
-                        // Buttery-smooth GPU overlay transition for Vertical App Drawer
+                        // Soft spring glide entrance/exit for Vertical App Drawer
                         AnimatedVisibility(
                             visible = currentScreen == LauncherScreen.DRAWER,
-                            enter = fadeIn(tween(145, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(175, easing = FastOutSlowInEasing)) { it / 20 },
-                            exit = fadeOut(tween(125, easing = FastOutSlowInEasing)) +
-                                slideOutVertically(tween(135, easing = FastOutSlowInEasing)) { it / 24 }
+                            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                slideInVertically(
+                                    spring(
+                                        dampingRatio = 0.86f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) { it / 18 },
+                            exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it / 20 }
                         ) {
                             AppDrawerScreen(
                                 allApps = visibleApps,
@@ -380,6 +390,7 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 scrubLetter = scrubLetter,
                                 scrubTick = scrubTick,
+                                isScrubbing = isScrubbingRail,
                                 autoFocusSearch = drawerAutoFocusSearch,
                                 onLaunchApp = { appRepository.launchApp(it) },
                                 onToggleFavorite = { preferences.toggleFavorite(it) },
@@ -400,9 +411,14 @@ class MainActivity : ComponentActivity() {
                         // Settings overlay
                         AnimatedVisibility(
                             visible = currentScreen == LauncherScreen.SETTINGS,
-                            enter = fadeIn(tween(145, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(185, easing = FastOutSlowInEasing)) { it / 16 },
-                            exit = fadeOut(tween(125, easing = FastOutSlowInEasing))
+                            enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                                slideInVertically(
+                                    spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) { it / 16 },
+                            exit = fadeOut(tween(140, easing = FastOutSlowInEasing))
                         ) {
                             SettingsScreen(
                                 settings = settings,
@@ -414,10 +430,10 @@ class MainActivity : ComponentActivity() {
                                 availableUpdate = availableUpdate,
                                 downloadProgress = downloadProgress,
                                 onApplyTemplate = { preferences.applyTemplate(it) },
+                                onIconStyleChange = { preferences.setIconStyle(it) },
                                 onUserNameChange = { preferences.setUserName(it) },
                                 onLocationTagChange = { preferences.setLocationTag(it) },
                                 onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
-                                onMonochromeIconsChange = { preferences.setMonochromeIcons(it) },
                                 onThemeModeChange = { preferences.setThemeMode(it) },
                                 onAccentChange = { preferences.setAccentPreset(it) },
                                 onTextSizeChange = { preferences.setTextSizePreset(it) },
@@ -455,6 +471,9 @@ class MainActivity : ComponentActivity() {
                                     if (currentScreen != LauncherScreen.DRAWER) {
                                         currentScreen = LauncherScreen.DRAWER
                                     }
+                                },
+                                onScrubActiveChange = { active ->
+                                    isScrubbingRail = active
                                 },
                                 modifier = Modifier.align(Alignment.BottomEnd)
                             )
@@ -507,10 +526,9 @@ class MainActivity : ComponentActivity() {
 
         if (packagesDirty) {
             packagesDirty = false
-            refreshApps()
+            refreshApps(preferences.settings.value.iconStyle)
         }
 
-        // Only listen to clock ticks while actively visible on screen
         if (!isTimeReceiverRegistered) {
             val timeFilter = IntentFilter().apply {
                 addAction(Intent.ACTION_TIME_TICK)
@@ -521,7 +539,6 @@ class MainActivity : ComponentActivity() {
             isTimeReceiverRegistered = true
         }
 
-        // Only start AppWidgetHost if the user actually pinned a widget
         if (preferences.settings.value.pinnedWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
             !isWidgetHostListening
         ) {
@@ -536,7 +553,6 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         isActivityResumed = false
 
-        // Immediately go 100% dormant when screen turns off, locks, or another app opens
         if (isTimeReceiverRegistered) {
             runCatching { unregisterReceiver(timeReceiver) }
             isTimeReceiverRegistered = false
@@ -576,9 +592,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshApps() {
+    private fun refreshApps(iconStyle: IconStyle) {
         lifecycleScope.launch {
-            allApps = appRepository.loadInstalledApps()
+            allApps = appRepository.loadInstalledApps(iconStyle)
         }
     }
 

@@ -1,7 +1,9 @@
 package com.fokus.launcher.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,23 +44,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.fokus.launcher.ui.theme.MontserratFontFamily
+import com.fokus.launcher.ui.theme.JakartaFontFamily
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
  * Niagara-style right-edge alphabet scrubber.
- * - Completely hidden visually on the Home screen (showLetters = false), while keeping
- *   a sleek invisible lower-60% right-edge touch strip so sliding from the right edge
- *   immediately opens the vertical App Drawer and reveals the alphabet rail seamlessly.
- * - Visible in the lower ~60% of the screen inside the App Drawer for effortless one-hand reach.
+ * - Hidden on Home screen, revealed smoothly in the lower ~60% of the screen inside App Drawer.
+ * - Reports live scrubbing active state so the left app list animates in sync.
  */
 @Composable
 fun NiagaraAlphabetRail(
     letters: List<Char>,
     showLetters: Boolean,
     onScrubLetter: (Char) -> Unit,
+    onScrubActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -70,13 +71,13 @@ fun NiagaraAlphabetRail(
     var activeIndex by remember { mutableIntStateOf(-1) }
     val touchYPxState = remember { mutableFloatStateOf(0f) }
 
-    val bubbleHalfPx = remember(density) { with(density) { 27.dp.toPx() } }
-    val bubbleOffsetXPx = remember(density) { with(density) { (-62).dp.roundToPx() } }
-    val maxWaveShiftPx = remember(density) { with(density) { (-20).dp.toPx() } }
+    val bubbleHalfPx = remember(density) { with(density) { 28.dp.toPx() } }
+    val bubbleOffsetXPx = remember(density) { with(density) { (-64).dp.roundToPx() } }
+    val maxWaveShiftPx = remember(density) { with(density) { (-22).dp.toPx() } }
 
     val railVisibilityAlpha by animateFloatAsState(
         targetValue = if (showLetters || isScrubbing) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "rail_visibility"
     )
 
@@ -88,11 +89,10 @@ fun NiagaraAlphabetRail(
             .padding(bottom = 26.dp),
         contentAlignment = Alignment.BottomEnd
     ) {
-        // Lower 60% of screen height — narrower touch zone when invisible on Home so it doesn't interfere with dock icons
         Box(
             modifier = Modifier
                 .fillMaxHeight(0.60f)
-                .width(if (showLetters || isScrubbing) 44.dp else 24.dp)
+                .width(if (showLetters || isScrubbing) 46.dp else 24.dp)
                 .onSizeChanged { size ->
                     if (size.height > 0) railHeightPx = size.height
                 }
@@ -108,8 +108,11 @@ fun NiagaraAlphabetRail(
                             val fraction = (clampedY / railHeightPx.toFloat()).coerceIn(0f, 0.9999f)
                             val idx = (fraction * letters.size).toInt().coerceIn(0, letters.lastIndex)
                             val letter = letters[idx]
-                            if (!isScrubbing || idx != activeIndex) {
+                            if (!isScrubbing) {
                                 isScrubbing = true
+                                onScrubActiveChange(true)
+                            }
+                            if (idx != activeIndex) {
                                 activeIndex = idx
                                 activeLetter = letter
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -132,15 +135,18 @@ fun NiagaraAlphabetRail(
 
                         isScrubbing = false
                         activeIndex = -1
+                        onScrubActiveChange(false)
                     }
                 },
             contentAlignment = Alignment.CenterEnd
         ) {
-            // Floating Niagara letter bubble (deferred to layout phase -> 0 recompositions on drag)
             androidx.compose.animation.AnimatedVisibility(
                 visible = isScrubbing && activeLetter != null,
-                enter = fadeIn(tween(90)) + scaleIn(tween(110), initialScale = 0.8f),
-                exit = fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.8f),
+                enter = fadeIn(tween(110)) + scaleIn(
+                    spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    initialScale = 0.78f
+                ),
+                exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.8f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset {
@@ -154,21 +160,20 @@ fun NiagaraAlphabetRail(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     shadowElevation = 6.dp,
-                    modifier = Modifier.size(54.dp)
+                    modifier = Modifier.size(56.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = activeLetter?.toString() ?: "",
                             color = MaterialTheme.colorScheme.onPrimary,
-                            fontFamily = MontserratFontFamily,
-                            fontSize = 23.sp,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
 
-            // Alphabet column — 100% hidden on Home, smoothly fades in when entering App Drawer
             if (railVisibilityAlpha > 0.01f) {
                 Column(
                     modifier = Modifier
@@ -187,7 +192,10 @@ fun NiagaraAlphabetRail(
                         }
                         val wave by animateFloatAsState(
                             targetValue = targetWave,
-                            animationSpec = tween(durationMillis = 85, easing = FastOutSlowInEasing),
+                            animationSpec = spring(
+                                dampingRatio = 0.82f,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
                             label = "wave_$index"
                         )
                         val isSelected = index == activeIndex && isScrubbing
@@ -199,15 +207,15 @@ fun NiagaraAlphabetRail(
                             } else {
                                 MaterialTheme.colorScheme.onBackground
                             },
-                            fontFamily = MontserratFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                             modifier = Modifier.graphicsLayer {
                                 translationX = maxWaveShiftPx * wave
-                                val s = 1f + (0.5f * wave)
+                                val s = 1f + (0.52f * wave)
                                 scaleX = s
                                 scaleY = s
-                                alpha = if (isScrubbing) (0.35f + 0.65f * wave) else 0.55f
+                                alpha = if (isScrubbing) (0.35f + 0.65f * wave) else 0.58f
                             }
                         )
                     }

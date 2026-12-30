@@ -1,5 +1,8 @@
 package com.fokus.launcher.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,25 +40,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.LauncherSettings
-import com.fokus.launcher.ui.theme.MontserratFontFamily
+import com.fokus.launcher.ui.theme.JakartaFontFamily
+import kotlin.math.abs
 
 @Immutable
 sealed interface DrawerEntry {
     val key: String
+    val sectionLetter: Char
 
     @Immutable
     data class Header(val letter: Char) : DrawerEntry {
         override val key: String = "h_$letter"
+        override val sectionLetter: Char = letter
     }
 
     @Immutable
     data class App(val info: AppInfo) : DrawerEntry {
         override val key: String = info.id
+        override val sectionLetter: Char = info.firstLetter
     }
 }
 
@@ -83,6 +92,7 @@ fun AppDrawerScreen(
     settings: LauncherSettings,
     scrubLetter: Char?,
     scrubTick: Int,
+    isScrubbing: Boolean,
     autoFocusSearch: Boolean,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -101,7 +111,6 @@ fun AppDrawerScreen(
         settings.favoritePackages.toHashSet()
     }
 
-    // Zero computation when query is blank — reuses pre-flattened list directly!
     val (entries, _) = remember(query, allApps, defaultEntries, defaultLetterIndexMap) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -112,12 +121,25 @@ fun AppDrawerScreen(
         }
     }
 
+    // Silky damped smooth scroll instead of stiff 1-frame teleporting:
+    // - Short distances (<=10 rows): smooth animateScrollToItem directly
+    // - Long jumps (>10 rows): land 5 rows away then smoothly glide the final rows into place!
     LaunchedEffect(scrubLetter, scrubTick) {
         if (scrubLetter != null) {
             if (query.isNotEmpty()) query = ""
             val target = defaultLetterIndexMap[scrubLetter]
-            if (target != null) {
-                listState.scrollToItem(target)
+            if (target != null && entries.isNotEmpty()) {
+                val current = listState.firstVisibleItemIndex
+                val delta = target - current
+                if (abs(delta) > 10) {
+                    val nearStart = if (delta > 0) {
+                        (target - 5).coerceAtLeast(0)
+                    } else {
+                        (target + 5).coerceAtMost(entries.lastIndex)
+                    }
+                    listState.scrollToItem(nearStart)
+                }
+                listState.animateScrollToItem(target)
             }
         }
     }
@@ -156,8 +178,8 @@ fun AppDrawerScreen(
                 placeholder = {
                     Text(
                         text = "Cari ${allApps.size} aplikasi...",
-                        fontFamily = MontserratFontFamily,
-                        fontSize = 14.sp
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 14.5.sp
                     )
                 },
                 leadingIcon = {
@@ -185,7 +207,7 @@ fun AppDrawerScreen(
                 Icon(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = "Pengaturan",
-                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
                 )
             }
         }
@@ -205,16 +227,34 @@ fun AppDrawerScreen(
                 key = { it.key },
                 contentType = { if (it is DrawerEntry.Header) "header" else "app" }
             ) { entry ->
+                val isHighlightedSection = isScrubbing && scrubLetter == entry.sectionLetter
+                val sectionEmphasis by animateFloatAsState(
+                    targetValue = if (isHighlightedSection) 1f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "emph_${entry.key}"
+                )
+
                 when (entry) {
                     is DrawerEntry.Header -> {
                         Text(
                             text = entry.letter.toString(),
                             color = MaterialTheme.colorScheme.primary,
-                            fontFamily = MontserratFontFamily,
-                            fontSize = 13.sp,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
+                            letterSpacing = 1.4.sp,
+                            modifier = Modifier
+                                .padding(start = 4.dp, top = 18.dp, bottom = 6.dp)
+                                .graphicsLayer {
+                                    val s = 1f + (0.28f * sectionEmphasis)
+                                    scaleX = s
+                                    scaleY = s
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    translationX = 10f * sectionEmphasis
+                                }
                         )
                     }
 
@@ -224,7 +264,7 @@ fun AppDrawerScreen(
                             app = app,
                             isFavorite = app.packageName in favoriteSet,
                             showIcon = settings.showAppIcons,
-                            monochromeIcon = settings.monochromeIcons,
+                            iconStyle = settings.iconStyle,
                             textScale = settings.textSizePreset.scale,
                             onClick = {
                                 onLaunchApp(app)
@@ -233,13 +273,17 @@ fun AppDrawerScreen(
                             onToggleFavorite = { onToggleFavorite(app.packageName) },
                             onHideApp = { onHideApp(app.packageName) },
                             onAppInfo = { onAppInfo(app.packageName) },
-                            onUninstall = { onUninstall(app.packageName) }
+                            onUninstall = { onUninstall(app.packageName) },
+                            modifier = Modifier.graphicsLayer {
+                                translationX = 12f * sectionEmphasis
+                                alpha = if (isScrubbing && !isHighlightedSection) 0.55f else 1f
+                            }
                         )
                     }
                 }
             }
             item(key = "bottom_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(28.dp))
             }
         }
     }

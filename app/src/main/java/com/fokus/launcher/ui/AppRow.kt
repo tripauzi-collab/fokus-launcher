@@ -28,8 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,24 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
-import com.fokus.launcher.ui.theme.MontserratFontFamily
+import com.fokus.launcher.data.IconStyle
+import com.fokus.launcher.ui.theme.JakartaFontFamily
 
-private val MonochromeIconFilter: ColorFilter = run {
-    val grayscale = ColorMatrix().apply { setToSaturation(0f) }
-    val highContrastWhite = ColorMatrix(
-        floatArrayOf(
-            1.35f, 0f, 0f, 0f, 55f,
-            0f, 1.35f, 0f, 0f, 52f,
-            0f, 0f, 1.35f, 0f, 48f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-    grayscale.timesAssign(highContrastWhite)
-    ColorFilter.colorMatrix(grayscale)
-}
-
-private val IconClipShape = RoundedCornerShape(7.dp)
-private val RowClipShape = RoundedCornerShape(12.dp)
+private val OriginalIconClipShape = RoundedCornerShape(10.dp)
+private val RowClipShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,7 +47,7 @@ fun AppRow(
     app: AppInfo,
     isFavorite: Boolean,
     showIcon: Boolean,
-    monochromeIcon: Boolean,
+    iconStyle: IconStyle,
     textScale: Float,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -82,20 +67,23 @@ fun AppRow(
                     onClick = onClick,
                     onLongClick = { menuExpanded = true }
                 )
-                .padding(horizontal = 4.dp, vertical = 11.dp),
+                .padding(horizontal = 4.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
             if (showIcon) {
                 val bitmap = app.iconBitmap
                 if (bitmap != null) {
+                    val iconModifier = Modifier
+                        .size((38f * textScale).dp)
+                        .then(
+                            if (iconStyle == IconStyle.ORIGINAL) Modifier.clip(OriginalIconClipShape)
+                            else Modifier
+                        )
                     Image(
                         bitmap = bitmap,
                         contentDescription = app.label,
-                        colorFilter = if (monochromeIcon) MonochromeIconFilter else null,
-                        modifier = Modifier
-                            .size((28 * textScale).dp)
-                            .clip(IconClipShape)
+                        modifier = iconModifier
                     )
                     Spacer(modifier = Modifier.width(18.dp))
                 }
@@ -103,17 +91,16 @@ fun AppRow(
 
             Text(
                 text = app.label,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
-                fontFamily = MontserratFontFamily,
-                fontSize = (14.5f * textScale).sp,
-                fontWeight = if (isFavorite) FontWeight.Normal else FontWeight.Light,
-                letterSpacing = 0.3.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.94f),
+                fontFamily = JakartaFontFamily,
+                fontSize = (15.5f * textScale).sp,
+                fontWeight = if (isFavorite) FontWeight.Medium else FontWeight.Normal,
+                letterSpacing = 0.2.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Only mount DropdownMenu when user actually long-presses this row
         if (menuExpanded) {
             DropdownMenu(
                 expanded = true,

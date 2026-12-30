@@ -54,6 +54,7 @@ import com.fokus.launcher.R
 import com.fokus.launcher.data.AccentPreset
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.data.TextSizePreset
@@ -72,10 +73,10 @@ fun SettingsScreen(
     availableUpdate: UpdateInfo?,
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
+    onIconStyleChange: (IconStyle) -> Unit,
     onUserNameChange: (String) -> Unit,
     onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
-    onMonochromeIconsChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAccentChange: (AccentPreset) -> Unit,
     onTextSizeChange: (TextSizePreset) -> Unit,
@@ -134,9 +135,9 @@ fun SettingsScreen(
         ) {
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
-            // 3 Curated Editorial Templates
+            // 5 Curated Editorial Templates
             item {
-                SectionTitle("Template Launcher")
+                SectionTitle("Template Launcher (5 Pilihan)")
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LauncherTemplate.entries.forEach { template ->
                         TemplateCard(
@@ -146,6 +147,28 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            // Icon Style Picker (Clean Putih, Outline Halus, Asli Berwarna)
+            item {
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+                SectionTitle("Gaya Ikon Aplikasi")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.iconStyle == style,
+                            onClick = { onIconStyleChange(style) },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = settings.iconStyle.subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
             }
 
             // Profile / Widget Personalization
@@ -165,16 +188,16 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = settings.locationTag,
                     onValueChange = onLocationTagChange,
-                    label = { Text("Label Kota / Tag (untuk Crimson Carbon & Nordic Fog)") },
+                    label = { Text("Label Kota / Tag") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Built-in Wallpaper & Monochrome Icons
+            // Built-in Wallpaper & Display toggles
             item {
-                SectionTitle("Gaya Minimalis")
+                SectionTitle("Tampilan")
                 ToggleRow(
                     title = "Background Bawaan Template",
                     subtitle = "Gunakan wallpaper khusus sesuai template yang dipilih",
@@ -183,15 +206,8 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
-                    title = "Ikon Monokrom Putih",
-                    subtitle = "Ubah semua ikon aplikasi jadi putih bersih anti-distraksi",
-                    checked = settings.monochromeIcons,
-                    onCheckedChange = onMonochromeIconsChange
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                ToggleRow(
                     title = "Tampilkan Ikon Aplikasi",
-                    subtitle = "Matikan untuk mode teks murni di Coastline Noir & App Drawer",
+                    subtitle = "Matikan untuk mode teks murni di tampilan daftar",
                     checked = settings.showAppIcons,
                     onCheckedChange = onShowIconsChange
                 )
@@ -315,7 +331,7 @@ fun SettingsScreen(
             }
 
             item {
-                SectionTitle("Ukuran Teks & Daftar")
+                SectionTitle("Skala Ukuran Teks & Ikon")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextSizePreset.entries.forEach { preset ->
                         FilterChip(
@@ -466,6 +482,8 @@ private fun TemplateCard(
         LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
         LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
         LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
+        LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
+        LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
     }
 
     Row(
