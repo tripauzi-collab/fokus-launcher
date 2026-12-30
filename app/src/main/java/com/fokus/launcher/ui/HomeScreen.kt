@@ -162,6 +162,11 @@ fun HomeScreen(
     } else {
         Modifier.statusBarsPadding()
     }
+    val bottomSafeModifier = if (settings.hideNavBar) {
+        Modifier.padding(bottom = 12.dp)
+    } else {
+        Modifier.navigationBarsPadding()
+    }
 
     Box(
         modifier = modifier
@@ -214,7 +219,7 @@ fun HomeScreen(
                 )
             }
             .then(topSafeModifier)
-            .navigationBarsPadding()
+            .then(bottomSafeModifier)
     ) {
         when (settings.template) {
             LauncherTemplate.COASTLINE_NOIR -> CoastlineNoirHome(

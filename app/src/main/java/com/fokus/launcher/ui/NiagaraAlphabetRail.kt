@@ -64,6 +64,7 @@ fun NiagaraAlphabetRail(
     fontPreset: FontPreset,
     showLetters: Boolean,
     hideStatusBar: Boolean = true,
+    hideNavBar: Boolean = true,
     onScrubLetter: (Char) -> Unit,
     onScrubActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -93,13 +94,17 @@ fun NiagaraAlphabetRail(
     } else {
         Modifier.statusBarsPadding()
     }
+    val bottomSafeModifier = if (hideNavBar) {
+        Modifier.padding(bottom = 26.dp)
+    } else {
+        Modifier.navigationBarsPadding().padding(bottom = 26.dp)
+    }
 
     Box(
         modifier = modifier
             .fillMaxHeight()
             .then(topSafeModifier)
-            .navigationBarsPadding()
-            .padding(bottom = 26.dp),
+            .then(bottomSafeModifier),
         contentAlignment = Alignment.BottomEnd
     ) {
         Box(

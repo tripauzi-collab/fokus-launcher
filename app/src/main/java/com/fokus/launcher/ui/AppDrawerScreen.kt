@@ -171,13 +171,18 @@ fun AppDrawerScreen(
     } else {
         Modifier.statusBarsPadding()
     }
+    val bottomSafeModifier = if (settings.hideNavBar) {
+        Modifier.padding(bottom = 10.dp)
+    } else {
+        Modifier.navigationBarsPadding()
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
             .then(topSafeModifier)
-            .navigationBarsPadding()
+            .then(bottomSafeModifier)
             .padding(top = 12.dp, bottom = 8.dp)
     ) {
         // Ultra-clean Minimalist Top Bar (custom 1.9dp stroke icons)

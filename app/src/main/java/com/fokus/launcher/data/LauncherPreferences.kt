@@ -102,6 +102,10 @@ data class LauncherSettings(
     val iconSizeDp: Float = 44.0f,
     val heroScale: Float = 1.12f,
     val hideStatusBar: Boolean = true,
+    val hideNavBar: Boolean = true,
+    val edgeNavGesturesEnabled: Boolean = true,
+    val edgeGestureSensitivityDp: Float = 20.0f,
+    val hideGlobalNavBar: Boolean = false,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
@@ -163,6 +167,10 @@ class LauncherPreferences(context: Context) {
             iconSizeDp = prefs.getFloat(KEY_ICON_SIZE_DP, 44.0f).coerceIn(24f, 58f),
             heroScale = prefs.getFloat(KEY_HERO_SCALE, 1.12f).coerceIn(0.75f, 1.50f),
             hideStatusBar = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true),
+            hideNavBar = prefs.getBoolean(KEY_HIDE_NAV_BAR, true),
+            edgeNavGesturesEnabled = prefs.getBoolean(KEY_EDGE_NAV_GESTURES, true),
+            edgeGestureSensitivityDp = prefs.getFloat(KEY_EDGE_SENSITIVITY, 20.0f).coerceIn(14f, 32f),
+            hideGlobalNavBar = prefs.getBoolean(KEY_HIDE_GLOBAL_NAV_BAR, false),
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -193,6 +201,10 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_ICON_SIZE_DP, next.iconSizeDp)
             .putFloat(KEY_HERO_SCALE, next.heroScale)
             .putBoolean(KEY_HIDE_STATUS_BAR, next.hideStatusBar)
+            .putBoolean(KEY_HIDE_NAV_BAR, next.hideNavBar)
+            .putBoolean(KEY_EDGE_NAV_GESTURES, next.edgeNavGesturesEnabled)
+            .putFloat(KEY_EDGE_SENSITIVITY, next.edgeGestureSensitivityDp)
+            .putBoolean(KEY_HIDE_GLOBAL_NAV_BAR, next.hideGlobalNavBar)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
@@ -270,6 +282,10 @@ class LauncherPreferences(context: Context) {
     fun setIconSizeDp(dp: Float) = update { it.copy(iconSizeDp = dp.coerceIn(24f, 58f)) }
     fun setHeroScale(scale: Float) = update { it.copy(heroScale = scale.coerceIn(0.75f, 1.50f)) }
     fun setHideStatusBar(hide: Boolean) = update { it.copy(hideStatusBar = hide) }
+    fun setHideNavBar(hide: Boolean) = update { it.copy(hideNavBar = hide) }
+    fun setEdgeNavGesturesEnabled(enabled: Boolean) = update { it.copy(edgeNavGesturesEnabled = enabled) }
+    fun setEdgeGestureSensitivityDp(dp: Float) = update { it.copy(edgeGestureSensitivityDp = dp.coerceIn(14f, 32f)) }
+    fun setHideGlobalNavBar(hide: Boolean) = update { it.copy(hideGlobalNavBar = hide) }
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
     fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
@@ -298,6 +314,10 @@ class LauncherPreferences(context: Context) {
         private const val KEY_ICON_SIZE_DP = "icon_size_dp"
         private const val KEY_HERO_SCALE = "hero_scale"
         private const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
+        private const val KEY_HIDE_NAV_BAR = "hide_nav_bar"
+        private const val KEY_EDGE_NAV_GESTURES = "edge_nav_gestures"
+        private const val KEY_EDGE_SENSITIVITY = "edge_gesture_sensitivity"
+        private const val KEY_HIDE_GLOBAL_NAV_BAR = "hide_global_nav_bar"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"

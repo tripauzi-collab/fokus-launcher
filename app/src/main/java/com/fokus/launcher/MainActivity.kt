@@ -62,6 +62,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.AppRepository
 import com.fokus.launcher.data.AppUpdater
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherPreferences
 import com.fokus.launcher.data.LauncherTemplate
@@ -108,6 +109,8 @@ class MainActivity : ComponentActivity() {
 
     private var isAccessibilityEnabled by mutableStateOf(false)
     private var showAccessibilityDialog by mutableStateOf(false)
+    private var hasWriteSecureSettings by mutableStateOf(false)
+    private var isGlobalNavBarHidden by mutableStateOf(false)
 
     // Standby safety guards — zero background CPU/wakeups while paused or screen off
     private var isActivityResumed = false
@@ -218,6 +221,8 @@ class MainActivity : ComponentActivity() {
         restoreSavedWidget()
         readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
+        hasWriteSecureSettings = HyperOsNavHelper.hasWriteSecureSettings(this)
+        isGlobalNavBarHidden = HyperOsNavHelper.isGlobalNavBarHidden(this)
 
         setContent {
             val settings by preferences.settings.collectAsState()
@@ -234,18 +239,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Hide or show top system status bar cleanly (never inside SideEffect!)
+            // Hide or show top status bar & bottom 3-button nav bar cleanly (deduplicated!)
             val shouldHideStatusBar = settings.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
+            val shouldHideNavBar = settings.hideNavBar && currentScreen != LauncherScreen.SETTINGS
             val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
                 settings.useBuiltInWallpaper &&
                 settings.template == LauncherTemplate.NORDIC_FOG
 
-            LaunchedEffect(shouldHideStatusBar, useDarkStatusBarIcons) {
+            LaunchedEffect(shouldHideStatusBar, shouldHideNavBar, useDarkStatusBarIcons) {
                 applySystemBarAppearance(
                     hideStatusBar = shouldHideStatusBar,
+                    hideNavBar = shouldHideNavBar,
                     darkStatusIcons = useDarkStatusBarIcons,
                     anchorView = view
                 )
+            }
+
+            // Sync system-wide edge gesture overlay configuration when preferences change
+            LaunchedEffect(
+                settings.edgeNavGesturesEnabled,
+                settings.edgeGestureSensitivityDp,
+                isAccessibilityEnabled
+            ) {
+                FokusAccessibilityService.instance?.setEdgeGesturesConfig(
+                    enabled = settings.edgeNavGesturesEnabled,
+                    edgeWidthDp = settings.edgeGestureSensitivityDp
+                )
+                syncEdgeSuppression()
+            }
+
+            // Prevent edge overlay from colliding with Home swipe-up or Niagara Alphabet Rail
+            LaunchedEffect(currentScreen, isAccessibilityEnabled) {
+                syncEdgeSuppression()
             }
 
             val visibleApps = remember(allApps, settings.hiddenPackages) {
@@ -430,6 +455,8 @@ class MainActivity : ComponentActivity() {
                                 hiddenApps = hiddenApps,
                                 sampleApps = visibleApps,
                                 isAccessibilityEnabled = isAccessibilityEnabled,
+                                hasWriteSecureSettings = hasWriteSecureSettings,
+                                isGlobalNavBarHidden = isGlobalNavBarHidden,
                                 currentVersion = appUpdater.getCurrentVersionName(),
                                 isCheckingUpdate = isCheckingUpdate,
                                 updateStatusMessage = updateStatusMessage,
@@ -444,6 +471,15 @@ class MainActivity : ComponentActivity() {
                                 onIconSizeChange = { preferences.setIconSizeDp(it) },
                                 onHeroScaleChange = { preferences.setHeroScale(it) },
                                 onHideStatusBarChange = { preferences.setHideStatusBar(it) },
+                                onHideNavBarChange = { preferences.setHideNavBar(it) },
+                                onEdgeNavGesturesChange = { preferences.setEdgeNavGesturesEnabled(it) },
+                                onEdgeSensitivityChange = { preferences.setEdgeGestureSensitivityDp(it) },
+                                onHideGlobalNavBarChange = { hide ->
+                                    preferences.setHideGlobalNavBar(hide)
+                                    if (HyperOsNavHelper.setGlobalNavBarHidden(this@MainActivity, hide)) {
+                                        isGlobalNavBarHidden = hide
+                                    }
+                                },
                                 onUserNameChange = { preferences.setUserName(it) },
                                 onLocationTagChange = { preferences.setLocationTag(it) },
                                 onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
@@ -477,6 +513,7 @@ class MainActivity : ComponentActivity() {
                                 fontPreset = settings.fontPreset,
                                 showLetters = currentScreen == LauncherScreen.DRAWER,
                                 hideStatusBar = settings.hideStatusBar,
+                                hideNavBar = settings.hideNavBar,
                                 onScrubLetter = { letter ->
                                     drawerAutoFocusSearch = false
                                     scrubLetter = letter
@@ -495,10 +532,10 @@ class MainActivity : ComponentActivity() {
                         if (showAccessibilityDialog) {
                             AlertDialog(
                                 onDismissRequest = { showAccessibilityDialog = false },
-                                title = { Text("Aktifkan Kunci Layar") },
+                                title = { Text("Aktifkan Aksesibilitas Fokus") },
                                 text = {
                                     Text(
-                                        "Untuk mengunci layar dengan ketuk dua kali (Double Tap), aktifkan layanan 'Fokus Launcher' di Pengaturan Aksesibilitas.\n\n" +
+                                        "Untuk mengaktifkan Kunci Layar (Double Tap) dan Navigasi Gesture Tepi di seluruh HP, aktifkan layanan 'Fokus Launcher' di Pengaturan Aksesibilitas.\n\n" +
                                             "Tips Poco / HyperOS & Android 13+: jika opsi aksesibilitas abu-abu ('Controlled by Restricted Setting'), buka 'Info Aplikasi' → scroll paling bawah → nyalakan 'Allow restricted settings', lalu kembali ke Aksesibilitas."
                                     )
                                 },
@@ -531,38 +568,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private var lastAppliedHideStatusBar: Boolean? = null
+    private var lastAppliedHideNavBar: Boolean? = null
     private var lastAppliedDarkIcons: Boolean? = null
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             val s = preferences.settings.value
-            val shouldHide = s.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
+            val shouldHideStatus = s.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
+            val shouldHideNav = s.hideNavBar && currentScreen != LauncherScreen.SETTINGS
             val darkIcons = currentScreen == LauncherScreen.HOME &&
                 s.useBuiltInWallpaper &&
                 s.template == LauncherTemplate.NORDIC_FOG
             val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
-            val statusBarCurrentlyVisible =
-                rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
-            if (shouldHide && statusBarCurrentlyVisible) {
-                applySystemBarAppearance(shouldHide, darkIcons, window.decorView, force = true)
+            val statusBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
+            val navBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true
+            if ((shouldHideStatus && statusBarVisible) || (shouldHideNav && navBarVisible)) {
+                applySystemBarAppearance(
+                    hideStatusBar = shouldHideStatus,
+                    hideNavBar = shouldHideNav,
+                    darkStatusIcons = darkIcons,
+                    anchorView = window.decorView,
+                    force = true
+                )
             }
         }
     }
 
     private fun applySystemBarAppearance(
         hideStatusBar: Boolean,
+        hideNavBar: Boolean,
         darkStatusIcons: Boolean,
         anchorView: android.view.View,
         force: Boolean = false
     ) {
         if (!force &&
             lastAppliedHideStatusBar == hideStatusBar &&
+            lastAppliedHideNavBar == hideNavBar &&
             lastAppliedDarkIcons == darkStatusIcons
         ) {
             return
         }
         lastAppliedHideStatusBar = hideStatusBar
+        lastAppliedHideNavBar = hideNavBar
         lastAppliedDarkIcons = darkStatusIcons
 
         val controller = WindowCompat.getInsetsController(window, anchorView)
@@ -570,10 +618,39 @@ class MainActivity : ComponentActivity() {
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.isAppearanceLightStatusBars = darkStatusIcons
         controller.isAppearanceLightNavigationBars = false
+
         if (hideStatusBar) {
             controller.hide(WindowInsetsCompat.Type.statusBars())
         } else {
             controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+
+        if (hideNavBar) {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
+    private fun syncEdgeSuppression() {
+        val service = FokusAccessibilityService.instance ?: return
+        if (!isActivityResumed) {
+            // Outside Fokus Launcher (WhatsApp, IG, Chrome, etc.): all 3 edges 100% active!
+            service.setLauncherEdgeSuppression(suppressRight = false, suppressBottom = false)
+            return
+        }
+        when (currentScreen) {
+            LauncherScreen.HOME -> {
+                // Keep Home Swipe-Up (App Drawer) & invisible right edge (Niagara) conflict-free
+                service.setLauncherEdgeSuppression(suppressRight = true, suppressBottom = true)
+            }
+            LauncherScreen.DRAWER -> {
+                // Keep Niagara Alphabet Rail on right edge conflict-free; left Back & bottom Home active
+                service.setLauncherEdgeSuppression(suppressRight = true, suppressBottom = false)
+            }
+            LauncherScreen.SETTINGS -> {
+                service.setLauncherEdgeSuppression(suppressRight = false, suppressBottom = false)
+            }
         }
     }
 
@@ -583,6 +660,27 @@ class MainActivity : ComponentActivity() {
         nowMillis = System.currentTimeMillis()
         readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
+        hasWriteSecureSettings = HyperOsNavHelper.hasWriteSecureSettings(this)
+        isGlobalNavBarHidden = HyperOsNavHelper.isGlobalNavBarHidden(this)
+
+        val s = preferences.settings.value
+        FokusAccessibilityService.instance?.setEdgeGesturesConfig(
+            enabled = s.edgeNavGesturesEnabled,
+            edgeWidthDp = s.edgeGestureSensitivityDp
+        )
+        syncEdgeSuppression()
+
+        // Silently keep HyperOS global 3-button bar hidden if user opted in & granted permission
+        if (s.hideGlobalNavBar &&
+            hasWriteSecureSettings &&
+            isAccessibilityEnabled &&
+            s.edgeNavGesturesEnabled &&
+            !isGlobalNavBarHidden
+        ) {
+            if (HyperOsNavHelper.setGlobalNavBarHidden(this, true)) {
+                isGlobalNavBarHidden = true
+            }
+        }
 
         if (packagesDirty) {
             packagesDirty = false
@@ -613,6 +711,11 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         isActivityResumed = false
         isScrubbingRail = false
+        // Re-enable all 3 system edge strips the instant user switches to another app!
+        FokusAccessibilityService.instance?.setLauncherEdgeSuppression(
+            suppressRight = false,
+            suppressBottom = false
+        )
 
         if (isTimeReceiverRegistered) {
             runCatching { unregisterReceiver(timeReceiver) }

@@ -1,6 +1,9 @@
 package com.fokus.launcher.ui
 
 import android.appwidget.AppWidgetManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -63,7 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +79,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.FontPreset
 import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.LauncherTemplate
@@ -88,7 +94,7 @@ private enum class SettingsPage(val title: String) {
     TEMPLATES("Template & Wallpaper"),
     TYPOGRAPHY("Tipografi & Font"),
     ICONS("Ikon & Tampilan"),
-    GESTURES("Gesture & Kunci Layar"),
+    GESTURES("Navigasi Gesture & Kunci Layar"),
     WIDGETS_APPS("Widget & Aplikasi"),
     SYSTEM("Sistem & Update")
 }
@@ -99,6 +105,8 @@ fun SettingsScreen(
     hiddenApps: List<AppInfo>,
     sampleApps: List<AppInfo>,
     isAccessibilityEnabled: Boolean,
+    hasWriteSecureSettings: Boolean,
+    isGlobalNavBarHidden: Boolean,
     currentVersion: String,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
@@ -113,6 +121,10 @@ fun SettingsScreen(
     onIconSizeChange: (Float) -> Unit,
     onHeroScaleChange: (Float) -> Unit,
     onHideStatusBarChange: (Boolean) -> Unit,
+    onHideNavBarChange: (Boolean) -> Unit,
+    onEdgeNavGesturesChange: (Boolean) -> Unit,
+    onEdgeSensitivityChange: (Float) -> Unit,
+    onHideGlobalNavBarChange: (Boolean) -> Unit,
     onUserNameChange: (String) -> Unit,
     onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
@@ -173,8 +185,10 @@ fun SettingsScreen(
                 text = activePage.title,
                 color = MaterialTheme.colorScheme.onBackground,
                 fontFamily = JakartaFontFamily,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -226,6 +240,7 @@ fun SettingsScreen(
                     onAnimateIconsChange = onAnimateIconsChange,
                     onIconSizeChange = onIconSizeChange,
                     onHideStatusBarChange = onHideStatusBarChange,
+                    onHideNavBarChange = onHideNavBarChange,
                     onShowIconsChange = onShowIconsChange,
                     onUse24HourChange = onUse24HourChange,
                     onThemeModeChange = onThemeModeChange,
@@ -235,6 +250,12 @@ fun SettingsScreen(
                 SettingsPage.GESTURES -> GesturesSubPage(
                     settings = settings,
                     isAccessibilityEnabled = isAccessibilityEnabled,
+                    hasWriteSecureSettings = hasWriteSecureSettings,
+                    isGlobalNavBarHidden = isGlobalNavBarHidden,
+                    onHideNavBarChange = onHideNavBarChange,
+                    onEdgeNavGesturesChange = onEdgeNavGesturesChange,
+                    onEdgeSensitivityChange = onEdgeSensitivityChange,
+                    onHideGlobalNavBarChange = onHideGlobalNavBarChange,
                     onSwipeUpChange = onSwipeUpChange,
                     onSwipeDownChange = onSwipeDownChange,
                     onDoubleTapChange = onDoubleTapChange,
@@ -398,11 +419,15 @@ private fun SettingsHubPage(
         item {
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_gesture,
-                title = "Gesture & Kunci Layar",
+                title = "Navigasi Gesture & Kunci Layar",
                 subtitle = if (isAccessibilityEnabled) {
-                    "Double Tap Lock Screen aktif • Swipe atas & bawah"
+                    if (settings.edgeNavGesturesEnabled) {
+                        "Gesture Tepi & Lock Screen aktif • Sembunyikan 3 tombol"
+                    } else {
+                        "Double Tap Lock Screen aktif • Gesture Tepi nonaktif"
+                    }
                 } else {
-                    "Aksesibilitas belum aktif • Atur Double Tap & Swipe"
+                    "Aksesibilitas belum aktif • Atur Gesture Tepi & Lock Screen"
                 },
                 badgeActive = isAccessibilityEnabled,
                 onClick = { onOpenPage(SettingsPage.GESTURES) }
@@ -755,6 +780,7 @@ private fun IconsAppearanceSubPage(
     onAnimateIconsChange: (Boolean) -> Unit,
     onIconSizeChange: (Float) -> Unit,
     onHideStatusBarChange: (Boolean) -> Unit,
+    onHideNavBarChange: (Boolean) -> Unit,
     onShowIconsChange: (Boolean) -> Unit,
     onUse24HourChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -931,6 +957,13 @@ private fun IconsAppearanceSubPage(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
+                    title = "Sembunyikan 3 Tombol Bawah",
+                    subtitle = "Hilangkan bar tombol navigasi bawah di Home & App Drawer agar layar penuh edge-to-edge",
+                    checked = settings.hideNavBar,
+                    onCheckedChange = onHideNavBarChange
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ToggleRow(
                     title = "Tampilkan Ikon Aplikasi",
                     subtitle = "Matikan untuk tampilan daftar teks murni",
                     checked = settings.showAppIcons,
@@ -1008,18 +1041,33 @@ private fun IconsAppearanceSubPage(
 }
 
 /* =========================================================================
- * SUB-PAGE 4: GESTURE & KUNCI LAYAR
+ * SUB-PAGE 4: NAVIGASI GESTURE & KUNCI LAYAR
  * ========================================================================= */
 @Composable
 private fun GesturesSubPage(
     settings: LauncherSettings,
     isAccessibilityEnabled: Boolean,
+    hasWriteSecureSettings: Boolean,
+    isGlobalNavBarHidden: Boolean,
+    onHideNavBarChange: (Boolean) -> Unit,
+    onEdgeNavGesturesChange: (Boolean) -> Unit,
+    onEdgeSensitivityChange: (Float) -> Unit,
+    onHideGlobalNavBarChange: (Boolean) -> Unit,
     onSwipeUpChange: (GestureAction) -> Unit,
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit
 ) {
+    val context = LocalContext.current
+    var copiedLabel by remember { mutableStateOf<String?>(null) }
+
+    fun copyCommand(label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+        copiedLabel = label
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1027,7 +1075,7 @@ private fun GesturesSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
-        item { SectionLabel("LAYANAN AKSESIBILITAS (KUNCI LAYAR)") }
+        item { SectionLabel("LAYANAN AKSESIBILITAS (GESTURE & KUNCI LAYAR)") }
 
         item {
             SettingsCardContainer {
@@ -1043,9 +1091,9 @@ private fun GesturesSubPage(
                     )
                     Text(
                         text = if (isAccessibilityEnabled) {
-                            "Aktif — Double Tap Lock Screen siap!"
+                            "Aktif — Navigasi Gesture & Kunci Layar siap!"
                         } else {
-                            "Belum aktif — aktifkan untuk Kunci Layar"
+                            "Belum aktif — nyalakan agar Gesture Tepi & Kunci Layar jalan"
                         },
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 14.sp,
@@ -1069,6 +1117,138 @@ private fun GesturesSubPage(
                             Text("Info Aplikasi", fontSize = 12.5.sp)
                         }
                     }
+                }
+            }
+        }
+
+        item { SectionLabel("NAVIGASI GESTURE FULL-SCREEN (PENGGANTI 3 TOMBOL)") }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Sembunyikan 3 Tombol di Launcher",
+                    subtitle = "Hilangkan bar tombol bawah di Home & App Drawer agar 100% clean (langsung aktif tanpa ADB)",
+                    checked = settings.hideNavBar,
+                    onCheckedChange = onHideNavBarChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                ToggleRow(
+                    title = "Navigasi Gesture Tepi (Seluruh HP)",
+                    subtitle = "Geser kiri/kanan = Back • Geser bawah tengah = Home • Geser bawah & tahan = Recent Apps (0% CPU saat diam)",
+                    checked = settings.edgeNavGesturesEnabled,
+                    onCheckedChange = onEdgeNavGesturesChange
+                )
+
+                if (settings.edgeNavGesturesEnabled) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    SliderWithValue(
+                        title = "Lebar Area Sentuh Tepi Kiri/Kanan",
+                        valueText = "${settings.edgeGestureSensitivityDp.roundToInt()} dp",
+                        value = settings.edgeGestureSensitivityDp,
+                        valueRange = 14f..32f,
+                        onValueChange = onEdgeSensitivityChange
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Panduan Gesture Aktif:",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "• Geser dari tepi Kiri / Kanan ke dalam → Kembali (Back)\n" +
+                                    "• Geser ke atas dari tepi Bawah tengah → Home\n" +
+                                    "• Geser ke atas & TAHAN sebentar → Recent Apps\n" +
+                                    "• Di Home/Drawer, sisi kanan otomatis mengalah ke Niagara Alphabet Rail",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionLabel("HILANGKAN 3 TOMBOL DI SEMUA APP (HYPEROS / POCO)") }
+
+        item {
+            SettingsCardContainer {
+                if (hasWriteSecureSettings) {
+                    val canToggleGlobal = isAccessibilityEnabled && settings.edgeNavGesturesEnabled
+                    ToggleRow(
+                        title = "Sembunyikan 3 Tombol di Semua Aplikasi",
+                        subtitle = if (canToggleGlobal) {
+                            "Aktifkan force_fsg_nav_bar di HyperOS agar 3 tombol hilang sampai ke dalam WA, IG, Chrome, dll."
+                        } else {
+                            "Nyalakan Aksesibilitas & Navigasi Gesture Tepi dulu sebelum menyembunyikan tombol sistem"
+                        },
+                        checked = settings.hideGlobalNavBar || isGlobalNavBarHidden,
+                        onCheckedChange = { wantHide ->
+                            if (!wantHide || canToggleGlobal) {
+                                onHideGlobalNavBarChange(wantHide)
+                            }
+                        }
+                    )
+                } else {
+                    Text(
+                        text = "HyperOS mengunci 3 tombol bawah di dalam aplikasi lain (WA, IG, dll.) saat memakai launcher pihak ketiga. Untuk menyembunyikannya tanpa root, jalankan 1 perintah lewat aplikasi Shizuku / aShell di HP (atau ADB PC):",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = Color(0xFF09090C),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                    ) {
+                        Text(
+                            text = HyperOsNavHelper.GRANT_PERMISSION_CMD,
+                            color = Color(0xFF4ADE80),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { copyCommand("izin", HyperOsNavHelper.GRANT_PERMISSION_CMD) }
+                        ) {
+                            Text(
+                                text = if (copiedLabel == "izin") "Tersalin ✓" else "Salin Perintah Izin",
+                                fontSize = 12.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { copyCommand("langsung", HyperOsNavHelper.DIRECT_HIDE_CMD) }
+                        ) {
+                            Text(
+                                text = if (copiedLabel == "langsung") "Tersalin ✓" else "Salin Hide Langsung",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Setelah perintah izin dijalankan sekali, saklar otomatis langsung muncul di sini & Fokus Launcher akan menjaga 3 tombol tetap tersembunyi.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                 }
             }
         }
