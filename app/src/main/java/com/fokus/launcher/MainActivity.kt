@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -36,7 +37,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var appUpdater: AppUpdater
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
+    private lateinit var batteryManager: BatteryManager
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
@@ -99,6 +100,12 @@ class MainActivity : ComponentActivity() {
 
     private var isAccessibilityEnabled by mutableStateOf(false)
     private var showAccessibilityDialog by mutableStateOf(false)
+
+    // Standby safety guards — zero background CPU/wakeups while paused or screen off
+    private var isActivityResumed = false
+    private var isTimeReceiverRegistered = false
+    private var isWidgetHostListening = false
+    private var packagesDirty = false
 
     // In-app updater state
     private var isCheckingUpdate by mutableStateOf(false)
@@ -145,25 +152,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Active ONLY while resumed & screen-on (once per minute) — also refreshes battery passively
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             nowMillis = System.currentTimeMillis()
+            readBatteryCapacity()
         }
     }
 
-    private val batteryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-            if (level >= 0 && scale > 0) {
-                batteryPercent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
-            }
-        }
-    }
-
+    // Only listens to real app installs/uninstalls (NOT noisy ACTION_PACKAGE_CHANGED!)
+    // and defers PackageManager scanning until next onResume() if paused/standby.
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            refreshApps()
+            val isReplacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) ?: false
+            if (isReplacing && intent?.action == Intent.ACTION_PACKAGE_REMOVED) return
+            if (isActivityResumed) {
+                refreshApps()
+            } else {
+                packagesDirty = true
+            }
         }
     }
 
@@ -176,6 +183,7 @@ class MainActivity : ComponentActivity() {
         appUpdater = AppUpdater(applicationContext)
         appWidgetManager = AppWidgetManager.getInstance(applicationContext)
         appWidgetHost = AppWidgetHost(applicationContext, APPWIDGET_HOST_ID)
+        batteryManager = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -186,20 +194,41 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+        // Register install/uninstall receiver once for activity lifetime (defers work when paused)
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
+        registerReceiver(packageReceiver, pkgFilter)
+
         refreshApps()
         restoreSavedWidget()
+        readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
 
         setContent {
             val settings by preferences.settings.collectAsState()
             val view = LocalView.current
 
-            // Switch status bar icon color automatically for bright misty sky on Nordic Fog Home
+            // Toggle FLAG_SHOW_WALLPAPER ONLY when setting actually changes
+            // (prevents HyperOS from double-rendering system/live wallpaper behind built-in wallpaper)
+            LaunchedEffect(settings.useBuiltInWallpaper) {
+                if (settings.useBuiltInWallpaper) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                    window.setBackgroundDrawableResource(android.R.color.black)
+                } else {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+                    window.setBackgroundDrawableResource(android.R.color.transparent)
+                }
+            }
+
+            // Switch status bar icon color ONLY when screen/template changes (never inside SideEffect!)
             val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
                 settings.useBuiltInWallpaper &&
                 settings.template == LauncherTemplate.NORDIC_FOG
 
-            SideEffect {
+            LaunchedEffect(useDarkStatusBarIcons) {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = useDarkStatusBarIcons
                 controller.isAppearanceLightNavigationBars = false
@@ -268,10 +297,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            LaunchedEffect(Unit) {
-                nowMillis = System.currentTimeMillis()
-            }
-
             // GPU-only subtle depth animation for HomeScreen when Drawer opens
             val isHomeActive = currentScreen == LauncherScreen.HOME
             val homeAlpha by animateFloatAsState(
@@ -305,11 +330,15 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
+                    val dimModifier = if (settings.wallpaperDimAlpha > 0.005f) {
+                        Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = settings.wallpaperDimAlpha))
-                    ) {
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+
+                    Box(modifier = dimModifier) {
                         // HomeScreen stays mounted underneath for 0ms lag when entering/exiting App Drawer
                         HomeScreen(
                             clock = clock,
@@ -471,47 +500,55 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         nowMillis = System.currentTimeMillis()
+        readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
-    }
 
-    override fun onStart() {
-        super.onStart()
-        runCatching { appWidgetHost.startListening() }
-
-        val timeFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        if (packagesDirty) {
+            packagesDirty = false
+            refreshApps()
         }
-        registerReceiver(timeReceiver, timeFilter)
 
-        val batteryIntent = registerReceiver(
-            batteryReceiver,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        )
-        batteryIntent?.let {
-            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            if (level >= 0 && scale > 0) {
-                batteryPercent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+        // Only listen to clock ticks while actively visible on screen
+        if (!isTimeReceiverRegistered) {
+            val timeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            registerReceiver(timeReceiver, timeFilter)
+            isTimeReceiverRegistered = true
+        }
+
+        // Only start AppWidgetHost if the user actually pinned a widget
+        if (preferences.settings.value.pinnedWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+            !isWidgetHostListening
+        ) {
+            runCatching {
+                appWidgetHost.startListening()
+                isWidgetHostListening = true
             }
         }
-
-        val pkgFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addDataScheme("package")
-        }
-        registerReceiver(packageReceiver, pkgFilter)
     }
 
-    override fun onStop() {
-        super.onStop()
-        runCatching { appWidgetHost.stopListening() }
-        runCatching { unregisterReceiver(timeReceiver) }
-        runCatching { unregisterReceiver(batteryReceiver) }
+    override fun onPause() {
+        super.onPause()
+        isActivityResumed = false
+
+        // Immediately go 100% dormant when screen turns off, locks, or another app opens
+        if (isTimeReceiverRegistered) {
+            runCatching { unregisterReceiver(timeReceiver) }
+            isTimeReceiverRegistered = false
+        }
+        if (isWidgetHostListening) {
+            runCatching { appWidgetHost.stopListening() }
+            isWidgetHostListening = false
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
         runCatching { unregisterReceiver(packageReceiver) }
     }
 
@@ -519,6 +556,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         drawerAutoFocusSearch = false
         currentScreen = LauncherScreen.HOME
+    }
+
+    private fun readBatteryCapacity() {
+        val cap = runCatching {
+            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        }.getOrDefault(-1)
+        if (cap in 0..100 && cap != batteryPercent) {
+            batteryPercent = cap
+        }
     }
 
     private fun sendMediaKey(keyCode: Int) {
@@ -644,6 +690,12 @@ class MainActivity : ComponentActivity() {
         val hostView = appWidgetHost.createView(applicationContext, widgetId, info)
         hostView.setAppWidget(widgetId, info)
         currentWidgetView = hostView
+        if (isActivityResumed && !isWidgetHostListening) {
+            runCatching {
+                appWidgetHost.startListening()
+                isWidgetHostListening = true
+            }
+        }
     }
 
     private fun restoreSavedWidget() {
@@ -665,6 +717,10 @@ class MainActivity : ComponentActivity() {
         if (savedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             appWidgetHost.deleteAppWidgetId(savedId)
             preferences.setPinnedWidgetId(AppWidgetManager.INVALID_APPWIDGET_ID)
+        }
+        if (isWidgetHostListening) {
+            runCatching { appWidgetHost.stopListening() }
+            isWidgetHostListening = false
         }
         currentWidgetView = null
     }
