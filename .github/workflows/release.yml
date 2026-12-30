@@ -31,10 +31,16 @@ jobs:
         env:
           KEYSTORE_B64: ${{ secrets.FOKUS_DEBUG_KEYSTORE_B64 }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "ERROR: FOKUS_DEBUG_KEYSTORE_B64 secret is missing!"
+            exit 1
           fi
+          KS_PATH="${RUNNER_TEMP}/fokus-debug.keystore"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+          mkdir -p "$HOME/.android"
+          cp "$KS_PATH" "$HOME/.android/debug.keystore"
+          echo "FOKUS_DEBUG_KEYSTORE_PATH=${KS_PATH}" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$KS_PATH" -storepass android -alias androiddebugkey | grep -E "SHA256|SHA1"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -44,12 +50,15 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Verify APK signature and prepare artifact
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "FokusLauncher-${TAG}-debug.apk"
-          echo "APK_FILE=FokusLauncher-${TAG}-debug.apk" >> $GITHUB_ENV
-          echo "RELEASE_TAG=${TAG}" >> $GITHUB_ENV
+          APK_OUT="FokusLauncher-${TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK_OUT"
+          echo "APK_FILE=${APK_OUT}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

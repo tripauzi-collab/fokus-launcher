@@ -20,6 +20,21 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val customKeystorePath = System.getenv("FOKUS_DEBUG_KEYSTORE_PATH")
+            if (!customKeystorePath.isNullOrBlank()) {
+                val ksFile = file(customKeystorePath)
+                if (ksFile.exists()) {
+                    storeFile = ksFile
+                    storePassword = "android"
+                    keyAlias = "androiddebugkey"
+                    keyPassword = "android"
+                }
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
