@@ -34,10 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +53,7 @@ fun AppRow(
     showIcon: Boolean,
     monochromeIcon: Boolean,
     textScale: Float,
+    terminalStyle: Boolean = false,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onHideApp: () -> Unit,
@@ -104,15 +105,24 @@ fun AppRow(
                     )
                     Spacer(modifier = Modifier.width(18.dp))
                 }
+            } else if (terminalStyle) {
+                Text(
+                    text = ">",
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = (14f * textScale).sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 10.dp)
+                )
             }
 
             Text(
-                text = app.label,
+                text = if (terminalStyle) app.label.lowercase() else app.label,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
-                fontFamily = MontserratFontFamily,
+                fontFamily = if (terminalStyle) FontFamily.Monospace else MontserratFontFamily,
                 fontSize = (14.5f * textScale).sp,
                 fontWeight = if (isFavorite) FontWeight.Normal else FontWeight.Light,
-                letterSpacing = 0.3.sp,
+                letterSpacing = if (terminalStyle) 0.5.sp else 0.3.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

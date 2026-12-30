@@ -1,6 +1,7 @@
 package com.fokus.launcher.ui
 
 import android.appwidget.AppWidgetManager
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,13 +45,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fokus.launcher.R
 import com.fokus.launcher.data.AccentPreset
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.GestureAction
 import com.fokus.launcher.data.LauncherSettings
+import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.data.TextSizePreset
 import com.fokus.launcher.data.ThemeMode
 import com.fokus.launcher.data.UpdateInfo
@@ -57,11 +66,13 @@ import com.fokus.launcher.data.UpdateInfo
 fun SettingsScreen(
     settings: LauncherSettings,
     hiddenApps: List<AppInfo>,
+    isAccessibilityEnabled: Boolean,
     currentVersion: String,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
     availableUpdate: UpdateInfo?,
     downloadProgress: Float?,
+    onApplyTemplate: (LauncherTemplate) -> Unit,
     onUserNameChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
     onMonochromeIconsChange: (Boolean) -> Unit,
@@ -74,6 +85,8 @@ fun SettingsScreen(
     onSwipeUpChange: (GestureAction) -> Unit,
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenSelfAppInfo: () -> Unit,
     onPickWidget: () -> Unit,
     onRemoveWidget: () -> Unit,
     onUnhideApp: (String) -> Unit,
@@ -120,8 +133,24 @@ fun SettingsScreen(
         ) {
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
+            // Template Picker (4 Built-in Minimalist Templates)
+            item {
+                SectionTitle("Template Launcher")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LauncherTemplate.entries.forEach { template ->
+                        TemplateCard(
+                            template = template,
+                            selected = settings.template == template,
+                            onClick = { onApplyTemplate(template) }
+                        )
+                    }
+                }
+            }
+
             // Profile / Hero Widget Name
             item {
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Spacer(modifier = Modifier.height(12.dp))
                 SectionTitle("Widget Sapaan")
                 OutlinedTextField(
                     value = settings.userName,
@@ -137,8 +166,8 @@ fun SettingsScreen(
             item {
                 SectionTitle("Gaya Minimalis")
                 ToggleRow(
-                    title = "Background Dark Coastline",
-                    subtitle = "Gunakan wallpaper bawaan gelap bergaya pantai monokrom",
+                    title = "Background Bawaan Template",
+                    subtitle = "Gunakan wallpaper bawaan sesuai template yang dipilih",
                     checked = settings.useBuiltInWallpaper,
                     onCheckedChange = onUseBuiltInWallpaperChange
                 )
@@ -165,7 +194,70 @@ fun SettingsScreen(
                 )
             }
 
-            // Theme Mode
+            // Gestures + Accessibility Status for Lock Screen
+            item {
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+                SectionTitle("Gesture & Kunci Layar")
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = if (isAccessibilityEnabled) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isAccessibilityEnabled) {
+                                    "Aksesibilitas Aktif — Double Tap Lock Screen siap!"
+                                } else {
+                                    "Aktifkan Aksesibilitas untuk Kunci Layar"
+                                },
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (!isAccessibilityEnabled) {
+                            Text(
+                                text = "Jika opsi aksesibilitas terkunci di Android 13+, buka Info Aplikasi → titik 3 kanan atas → Izinkan setelan terbatas.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = onOpenAccessibilitySettings) {
+                                    Text("Buka Aksesibilitas", fontSize = 12.sp)
+                                }
+                                OutlinedButton(onClick = onOpenSelfAppInfo) {
+                                    Text("Info Aplikasi", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
+                Spacer(modifier = Modifier.height(10.dp))
+                GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
+                Spacer(modifier = Modifier.height(10.dp))
+                GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
+            }
+
+            // Theme Mode & Accent & Text Size
             item {
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 Spacer(modifier = Modifier.height(12.dp))
@@ -181,7 +273,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Accent Color
             item {
                 SectionTitle("Warna Aksen")
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -213,7 +304,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Text Size
             item {
                 SectionTitle("Ukuran Teks & Daftar")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,7 +317,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Wallpaper Dim
             item {
                 SectionTitle("Redupkan Wallpaper (${(settings.wallpaperDimAlpha * 100).toInt()}%)")
                 Slider(
@@ -257,18 +346,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-
-            // Gestures
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Gesture Layar Utama")
-                GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
-                Spacer(modifier = Modifier.height(10.dp))
-                GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
-                Spacer(modifier = Modifier.height(10.dp))
-                GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
             }
 
             // Hidden Apps
@@ -358,6 +435,118 @@ fun SettingsScreen(
                     Text("Jadikan Fokus Launcher sebagai Default")
                 }
                 Spacer(modifier = Modifier.height(28.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TemplateCard(
+    template: LauncherTemplate,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Mini visual preview thumbnail
+        Box(
+            modifier = Modifier
+                .size(width = 48.dp, height = 66.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF070708))
+                .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            when (template) {
+                LauncherTemplate.COASTLINE_NOIR -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.bg_dark_coastline),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                LauncherTemplate.DUNE_EDITORIAL -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.bg_dark_dunes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                LauncherTemplate.ZEN_MIST -> {
+                    Image(
+                        painter = painterResource(id = R.drawable.bg_dark_mist),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                LauncherTemplate.MONO_TERMINAL -> {
+                    Text(
+                        text = ">_",
+                        color = Color(0xFF4ADE80),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = template.label,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = template.subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "Aktif",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

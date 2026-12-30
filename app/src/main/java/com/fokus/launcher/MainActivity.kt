@@ -17,16 +17,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -36,10 +46,13 @@ import com.fokus.launcher.data.AppRepository
 import com.fokus.launcher.data.AppUpdater
 import com.fokus.launcher.data.GestureAction
 import com.fokus.launcher.data.LauncherPreferences
+import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.data.UpdateCheckResult
 import com.fokus.launcher.data.UpdateInfo
+import com.fokus.launcher.service.FokusAccessibilityService
 import com.fokus.launcher.ui.AppDrawerScreen
 import com.fokus.launcher.ui.HomeScreen
+import com.fokus.launcher.ui.NiagaraAlphabetRail
 import com.fokus.launcher.ui.SettingsScreen
 import com.fokus.launcher.ui.theme.FokusLauncherTheme
 import kotlinx.coroutines.Dispatchers
@@ -64,10 +77,14 @@ class MainActivity : ComponentActivity() {
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
-    private var drawerInitialLetter by mutableStateOf<Char?>(null)
+    private var scrubLetter by mutableStateOf<Char?>(null)
+    private var scrubTick by mutableIntStateOf(0)
     private var drawerAutoFocusSearch by mutableStateOf(false)
     private var currentWidgetView by mutableStateOf<AppWidgetHostView?>(null)
     private var nowMillis by mutableStateOf(System.currentTimeMillis())
+
+    private var isAccessibilityEnabled by mutableStateOf(false)
+    private var showAccessibilityDialog by mutableStateOf(false)
 
     // In-app updater state
     private var isCheckingUpdate by mutableStateOf(false)
@@ -146,6 +163,7 @@ class MainActivity : ComponentActivity() {
 
         refreshApps()
         restoreSavedWidget()
+        isAccessibilityEnabled = FokusAccessibilityService.isRunning
 
         setContent {
             val settings by preferences.settings.collectAsState()
@@ -193,13 +211,59 @@ class MainActivity : ComponentActivity() {
                 accentPreset = settings.accentPreset
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    // Built-in Template Background Layer
                     if (settings.useBuiltInWallpaper) {
-                        Image(
-                            painter = painterResource(id = R.drawable.bg_dark_coastline),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        when (settings.template) {
+                            LauncherTemplate.COASTLINE_NOIR -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.bg_dark_coastline),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            LauncherTemplate.DUNE_EDITORIAL -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.bg_dark_dunes),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            LauncherTemplate.ZEN_MIST -> {
+                                Image(
+                                    painter = painterResource(id = R.drawable.bg_dark_mist),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            LauncherTemplate.MONO_TERMINAL -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0xFF050706))
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val step = 52f
+                                        val dotColor = Color(0xFF4ADE80).copy(alpha = 0.08f)
+                                        var x = size.width * 0.52f
+                                        while (x < size.width) {
+                                            var y = step
+                                            while (y < size.height) {
+                                                drawCircle(
+                                                    color = dotColor,
+                                                    radius = 1.6f,
+                                                    center = Offset(x, y)
+                                                )
+                                                y += step
+                                            }
+                                            x += step
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Box(
@@ -209,17 +273,18 @@ class MainActivity : ComponentActivity() {
                     ) {
                         AnimatedContent(
                             targetState = currentScreen,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
                             label = "launcher_screen"
                         ) { screen ->
                             when (screen) {
                                 LauncherScreen.HOME -> HomeScreen(
                                     greetingText = greetingText,
+                                    dayNameText = dayName,
                                     dayHeadlineText = dayHeadlineText,
                                     fullDateSubText = fullDateSubText,
                                     timeSubText = timeSubText,
                                     shortDateText = shortDateText,
                                     favoriteApps = favoriteApps,
-                                    availableLetters = availableLetters,
                                     settings = settings,
                                     widgetView = currentWidgetView,
                                     onLaunchApp = { appRepository.launchApp(it) },
@@ -227,11 +292,6 @@ class MainActivity : ComponentActivity() {
                                     onHideApp = { preferences.setHidden(it, true) },
                                     onAppInfo = { appRepository.openAppInfo(it) },
                                     onUninstall = { appRepository.uninstallApp(it) },
-                                    onOpenDrawer = { letter, autoFocus ->
-                                        drawerInitialLetter = letter
-                                        drawerAutoFocusSearch = autoFocus
-                                        currentScreen = LauncherScreen.DRAWER
-                                    },
                                     onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
                                     onSwipeUp = { performGesture(settings.swipeUpAction) },
                                     onSwipeDown = { performGesture(settings.swipeDownAction) },
@@ -241,24 +301,30 @@ class MainActivity : ComponentActivity() {
                                 LauncherScreen.DRAWER -> AppDrawerScreen(
                                     allApps = visibleApps,
                                     settings = settings,
-                                    initialLetter = drawerInitialLetter,
+                                    scrubLetter = scrubLetter,
+                                    scrubTick = scrubTick,
                                     autoFocusSearch = drawerAutoFocusSearch,
                                     onLaunchApp = { appRepository.launchApp(it) },
                                     onToggleFavorite = { preferences.toggleFavorite(it) },
                                     onHideApp = { preferences.setHidden(it, true) },
                                     onAppInfo = { appRepository.openAppInfo(it) },
                                     onUninstall = { appRepository.uninstallApp(it) },
-                                    onClose = { currentScreen = LauncherScreen.HOME }
+                                    onClose = {
+                                        drawerAutoFocusSearch = false
+                                        currentScreen = LauncherScreen.HOME
+                                    }
                                 )
 
                                 LauncherScreen.SETTINGS -> SettingsScreen(
                                     settings = settings,
                                     hiddenApps = hiddenApps,
+                                    isAccessibilityEnabled = isAccessibilityEnabled,
                                     currentVersion = appUpdater.getCurrentVersionName(),
                                     isCheckingUpdate = isCheckingUpdate,
                                     updateStatusMessage = updateStatusMessage,
                                     availableUpdate = availableUpdate,
                                     downloadProgress = downloadProgress,
+                                    onApplyTemplate = { preferences.applyTemplate(it) },
                                     onUserNameChange = { preferences.setUserName(it) },
                                     onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
                                     onMonochromeIconsChange = { preferences.setMonochromeIcons(it) },
@@ -271,6 +337,8 @@ class MainActivity : ComponentActivity() {
                                     onSwipeUpChange = { preferences.setSwipeUpAction(it) },
                                     onSwipeDownChange = { preferences.setSwipeDownAction(it) },
                                     onDoubleTapChange = { preferences.setDoubleTapAction(it) },
+                                    onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                                    onOpenSelfAppInfo = { appRepository.openAppInfo(packageName) },
                                     onPickWidget = { launchWidgetPicker() },
                                     onRemoveWidget = { removeSavedWidget() },
                                     onUnhideApp = { preferences.setHidden(it, false) },
@@ -285,10 +353,66 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+
+                        // Persistent Niagara-style right-edge Alphabet Scrubber across HOME & DRAWER
+                        if (currentScreen != LauncherScreen.SETTINGS) {
+                            NiagaraAlphabetRail(
+                                letters = availableLetters,
+                                onScrubLetter = { letter ->
+                                    drawerAutoFocusSearch = false
+                                    scrubLetter = letter
+                                    scrubTick += 1
+                                    if (currentScreen != LauncherScreen.DRAWER) {
+                                        currentScreen = LauncherScreen.DRAWER
+                                    }
+                                },
+                                onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
+                                modifier = Modifier.align(Alignment.CenterEnd)
+                            )
+                        }
+
+                        if (showAccessibilityDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showAccessibilityDialog = false },
+                                title = { Text("Aktifkan Kunci Layar") },
+                                text = {
+                                    Text(
+                                        "Untuk mengunci layar dengan ketuk dua kali (Double Tap), aktifkan layanan 'Fokus Launcher' di Pengaturan Aksesibilitas.\n\n" +
+                                            "Tips Android 13+: Jika tombol aksesibilitas terkunci (abu-abu), pilih 'Info Aplikasi' dulu → ketuk titik 3 kanan atas → 'Izinkan setelan terbatas'."
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            showAccessibilityDialog = false
+                                            openAccessibilitySettings()
+                                        }
+                                    ) {
+                                        Text("Buka Aksesibilitas")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(
+                                        onClick = {
+                                            showAccessibilityDialog = false
+                                            appRepository.openAppInfo(packageName)
+                                        }
+                                    ) {
+                                        Text("Info Aplikasi")
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        nowMillis = System.currentTimeMillis()
+        isAccessibilityEnabled = FokusAccessibilityService.isRunning
     }
 
     override fun onStart() {
@@ -326,6 +450,16 @@ class MainActivity : ComponentActivity() {
     private fun refreshApps() {
         lifecycleScope.launch {
             allApps = appRepository.loadInstalledApps()
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
         }
     }
 
@@ -370,13 +504,22 @@ class MainActivity : ComponentActivity() {
 
     private fun performGesture(action: GestureAction) {
         when (action) {
+            GestureAction.LOCK_SCREEN -> {
+                val service = FokusAccessibilityService.instance
+                if (service != null) {
+                    service.performLockScreen()
+                } else {
+                    isAccessibilityEnabled = false
+                    showAccessibilityDialog = true
+                }
+            }
             GestureAction.OPEN_DRAWER -> {
-                drawerInitialLetter = null
+                scrubLetter = null
                 drawerAutoFocusSearch = false
                 currentScreen = LauncherScreen.DRAWER
             }
             GestureAction.OPEN_SEARCH -> {
-                drawerInitialLetter = null
+                scrubLetter = null
                 drawerAutoFocusSearch = true
                 currentScreen = LauncherScreen.DRAWER
             }
@@ -388,6 +531,10 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("WrongConstant", "PrivateApi")
     private fun expandNotificationPanel() {
+        val service = FokusAccessibilityService.instance
+        if (service != null && service.performExpandNotifications()) {
+            return
+        }
         runCatching {
             val statusBarService = getSystemService("statusbar")
             val statusBarManager = Class.forName("android.app.StatusBarManager")

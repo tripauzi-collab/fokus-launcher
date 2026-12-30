@@ -1,8 +1,6 @@
 package com.fokus.launcher.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,11 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -34,25 +30,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.LauncherSettings
-import kotlinx.coroutines.launch
+import com.fokus.launcher.data.LauncherTemplate
+import com.fokus.launcher.ui.theme.MontserratFontFamily
 
 @Composable
 fun AppDrawerScreen(
     allApps: List<AppInfo>,
     settings: LauncherSettings,
-    initialLetter: Char?,
+    scrubLetter: Char?,
+    scrubTick: Int,
     autoFocusSearch: Boolean,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -63,8 +60,8 @@ fun AppDrawerScreen(
 ) {
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    val isTerminal = settings.template == LauncherTemplate.MONO_TERMINAL
 
     val filteredApps = remember(allApps, query) {
         if (query.isBlank()) allApps
@@ -85,9 +82,11 @@ fun AppDrawerScreen(
         map
     }
 
-    LaunchedEffect(initialLetter) {
-        if (initialLetter != null) {
-            val target = letterIndexMap[initialLetter]
+    // Live zero-lag scroll whenever the user drags on the right-edge NiagaraAlphabetRail
+    LaunchedEffect(scrubLetter, scrubTick) {
+        if (scrubLetter != null) {
+            if (query.isNotEmpty()) query = ""
+            val target = letterIndexMap[scrubLetter]
             if (target != null) {
                 listState.scrollToItem(target)
             }
@@ -103,7 +102,7 @@ fun AppDrawerScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(top = 12.dp, bottom = 8.dp)
@@ -111,7 +110,7 @@ fun AppDrawerScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(start = 8.dp, end = 48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
@@ -125,7 +124,13 @@ fun AppDrawerScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cari ${allApps.size} aplikasi...") },
+                placeholder = {
+                    Text(
+                        text = if (isTerminal) "search ${allApps.size} apps..." else "Cari ${allApps.size} aplikasi...",
+                        fontFamily = if (isTerminal) FontFamily.Monospace else MontserratFontFamily,
+                        fontSize = 14.sp
+                    )
+                },
                 leadingIcon = {
                     Icon(Icons.Outlined.Search, contentDescription = null)
                 },
@@ -148,76 +153,49 @@ fun AppDrawerScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        Row(
+        // Vertical Niagara-style App List (leave space on right edge for persistent NiagaraAlphabetRail)
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 20.dp, end = 6.dp)
+                .fillMaxWidth()
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(start = 24.dp, end = 52.dp)
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
-                grouped.forEach { (letter, apps) ->
-                    item(key = "header_$letter") {
-                        Text(
-                            text = letter.toString(),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp)
-                        )
-                    }
-                    items(apps, key = { "${it.packageName}/${it.activityName}" }) { app ->
-                        AppRow(
-                            app = app,
-                            isFavorite = app.packageName in settings.favoritePackages,
-                            showIcon = settings.showAppIcons,
-                            monochromeIcon = settings.monochromeIcons,
-                            textScale = settings.textSizePreset.scale,
-                            onClick = {
-                                onLaunchApp(app)
-                                onClose()
-                            },
-                            onToggleFavorite = { onToggleFavorite(app.packageName) },
-                            onHideApp = { onHideApp(app.packageName) },
-                            onAppInfo = { onAppInfo(app.packageName) },
-                            onUninstall = { onUninstall(app.packageName) }
-                        )
-                    }
+            grouped.forEach { (letter, apps) ->
+                item(key = "header_$letter") {
+                    Text(
+                        text = if (isTerminal) "// $letter" else letter.toString(),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontFamily = if (isTerminal) FontFamily.Monospace else MontserratFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
+                    )
+                }
+                items(apps, key = { "${it.packageName}/${it.activityName}" }) { app ->
+                    AppRow(
+                        app = app,
+                        isFavorite = app.packageName in settings.favoritePackages,
+                        showIcon = settings.showAppIcons,
+                        monochromeIcon = settings.monochromeIcons,
+                        textScale = settings.textSizePreset.scale,
+                        terminalStyle = isTerminal,
+                        onClick = {
+                            onLaunchApp(app)
+                            onClose()
+                        },
+                        onToggleFavorite = { onToggleFavorite(app.packageName) },
+                        onHideApp = { onHideApp(app.packageName) },
+                        onAppInfo = { onAppInfo(app.packageName) },
+                        onUninstall = { onUninstall(app.packageName) }
+                    )
                 }
             }
-
-            if (query.isBlank() && grouped.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(26.dp)
-                        .padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    grouped.keys.forEach { letter ->
-                        Text(
-                            text = letter.toString(),
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    letterIndexMap[letter]?.let { idx ->
-                                        scope.launch { listState.animateScrollToItem(idx) }
-                                    }
-                                }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

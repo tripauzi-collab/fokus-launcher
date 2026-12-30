@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Fokus Launcher</string>
+    <string name="accessibility_service_label">Fokus Launcher (Kunci Layar &amp; Gesture)</string>
+    <string name="accessibility_service_description">Digunakan hanya untuk mengunci layar saat ketuk dua kali (Double Tap) dan menarik panel notifikasi saat geser ke bawah. Tidak membaca isi layar atau data pribadi Anda.</string>
 </resources>

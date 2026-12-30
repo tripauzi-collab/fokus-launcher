@@ -6,6 +6,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class LauncherTemplate(
+    val label: String,
+    val subtitle: String
+) {
+    COASTLINE_NOIR(
+        label = "Coastline Noir",
+        subtitle = "Widget vertikal IT'S <HARI>, pantai gelap, ikon monokrom"
+    ),
+    DUNE_EDITORIAL(
+        label = "Dune Editorial",
+        subtitle = "Tipografi majalah bold, gurun gelap, aksen emas hangat"
+    ),
+    ZEN_MIST(
+        label = "Zen Mist",
+        subtitle = "Jam tenang minimalis, pegunungan berkabut, fokus tinggi"
+    ),
+    MONO_TERMINAL(
+        label = "Mono Terminal",
+        subtitle = "Gaya terminal teknis, AMOLED hitam pekat, font monospace"
+    )
+}
+
 enum class ThemeMode(val label: String) {
     AMOLED("AMOLED Hitam"),
     DARK("Gelap"),
@@ -15,9 +37,9 @@ enum class ThemeMode(val label: String) {
 
 enum class AccentPreset(val label: String, val hex: Long) {
     MONO("Monokrom", 0xFFF5F3EF),
+    AMBER("Emas Hangat", 0xFFD9A86C),
     SKY("Biru Langit", 0xFF38BDF8),
     SAGE("Hijau Sage", 0xFF4ADE80),
-    AMBER("Amber Hangat", 0xFFFBBF24),
     ROSE("Rose Minimal", 0xFFFB7185)
 }
 
@@ -28,6 +50,7 @@ enum class TextSizePreset(val label: String, val scale: Float) {
 }
 
 enum class GestureAction(val label: String) {
+    LOCK_SCREEN("Kunci Layar (Lock Screen)"),
     OPEN_DRAWER("Buka App Drawer"),
     OPEN_SEARCH("Buka Pencarian"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
@@ -36,6 +59,7 @@ enum class GestureAction(val label: String) {
 }
 
 data class LauncherSettings(
+    val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
@@ -49,7 +73,7 @@ data class LauncherSettings(
     val wallpaperDimAlpha: Float = 0.0f,
     val swipeUpAction: GestureAction = GestureAction.OPEN_DRAWER,
     val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
-    val doubleTapAction: GestureAction = GestureAction.OPEN_SEARCH,
+    val doubleTapAction: GestureAction = GestureAction.LOCK_SCREEN,
     val pinnedWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 )
 
@@ -64,7 +88,20 @@ class LauncherPreferences(context: Context) {
         val favs = favsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val hidden = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
 
+        var doubleTap = enumValueOrDefault(prefs.getString(KEY_DOUBLE_TAP, null), GestureAction.LOCK_SCREEN)
+        // One-time migration for v2.0.0 users so double-tap defaults to Lock Screen in v2.1.0
+        if (!prefs.getBoolean(KEY_MIGRATED_V21_LOCK, false)) {
+            if (doubleTap == GestureAction.OPEN_SEARCH) {
+                doubleTap = GestureAction.LOCK_SCREEN
+            }
+            prefs.edit()
+                .putString(KEY_DOUBLE_TAP, doubleTap.name)
+                .putBoolean(KEY_MIGRATED_V21_LOCK, true)
+                .apply()
+        }
+
         return LauncherSettings(
+            template = enumValueOrDefault(prefs.getString(KEY_TEMPLATE, null), LauncherTemplate.COASTLINE_NOIR),
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -78,7 +115,7 @@ class LauncherPreferences(context: Context) {
             wallpaperDimAlpha = prefs.getFloat(KEY_DIM_ALPHA, 0.0f),
             swipeUpAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_UP, null), GestureAction.OPEN_DRAWER),
             swipeDownAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_DOWN, null), GestureAction.EXPAND_NOTIFICATIONS),
-            doubleTapAction = enumValueOrDefault(prefs.getString(KEY_DOUBLE_TAP, null), GestureAction.OPEN_SEARCH),
+            doubleTapAction = doubleTap,
             pinnedWidgetId = prefs.getInt(KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         )
     }
@@ -87,6 +124,7 @@ class LauncherPreferences(context: Context) {
         val next = transform(_settings.value)
         _settings.value = next
         prefs.edit()
+            .putString(KEY_TEMPLATE, next.template.name)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
@@ -103,6 +141,47 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
             .putInt(KEY_WIDGET_ID, next.pinnedWidgetId)
             .apply()
+    }
+
+    fun applyTemplate(template: LauncherTemplate) = update { current ->
+        when (template) {
+            LauncherTemplate.COASTLINE_NOIR -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.MONO,
+                useBuiltInWallpaper = true,
+                monochromeIcons = true,
+                showAppIcons = true,
+                wallpaperDimAlpha = 0.0f
+            )
+            LauncherTemplate.DUNE_EDITORIAL -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.AMBER,
+                useBuiltInWallpaper = true,
+                monochromeIcons = true,
+                showAppIcons = true,
+                wallpaperDimAlpha = 0.05f
+            )
+            LauncherTemplate.ZEN_MIST -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.MONO,
+                useBuiltInWallpaper = true,
+                monochromeIcons = true,
+                showAppIcons = true,
+                wallpaperDimAlpha = 0.05f
+            )
+            LauncherTemplate.MONO_TERMINAL -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.SAGE,
+                useBuiltInWallpaper = true,
+                monochromeIcons = true,
+                showAppIcons = false,
+                wallpaperDimAlpha = 0.0f
+            )
+        }
     }
 
     fun toggleFavorite(packageName: String) = update { current ->
@@ -140,6 +219,7 @@ class LauncherPreferences(context: Context) {
     }
 
     companion object {
+        private const val KEY_TEMPLATE = "launcher_template"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"
@@ -155,5 +235,6 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SWIPE_DOWN = "swipe_down"
         private const val KEY_DOUBLE_TAP = "double_tap"
         private const val KEY_WIDGET_ID = "pinned_widget_id"
+        private const val KEY_MIGRATED_V21_LOCK = "migrated_v21_lock"
     }
 }
