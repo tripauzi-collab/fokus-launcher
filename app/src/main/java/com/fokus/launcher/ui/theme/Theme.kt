@@ -22,6 +22,11 @@ val MontserratFontFamily = FontFamily(
     Font(R.font.montserrat_bold, FontWeight.Bold)
 )
 
+val OswaldFontFamily = FontFamily(
+    Font(R.font.oswald_light, FontWeight.Light),
+    Font(R.font.oswald_bold, FontWeight.Bold)
+)
+
 private val FokusTypography = Typography(
     displayLarge = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Bold),
     displayMedium = TextStyle(fontFamily = MontserratFontFamily, fontWeight = FontWeight.Bold),

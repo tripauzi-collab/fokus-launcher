@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v2.1.0)'
+        description: 'Release tag (e.g. v2.2.0)'
         required: true
-        default: 'v2.1.0'
+        default: 'v2.2.0'
 
 permissions:
   contents: write
@@ -27,7 +27,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Restore consistent debug signing keystore
+      - name: Restore consistent signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.FOKUS_DEBUG_KEYSTORE_B64 }}
         run: |
@@ -47,14 +47,15 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build Optimized Release APK
+        run: gradle assembleRelease --no-daemon
 
       - name: Verify APK signature and prepare artifact
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          APK_OUT="FokusLauncher-${TAG}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+          APK_OUT="FokusLauncher-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
+          ls -lh "$APK_OUT"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs "$APK_OUT"
           echo "APK_FILE=${APK_OUT}" >> "$GITHUB_ENV"

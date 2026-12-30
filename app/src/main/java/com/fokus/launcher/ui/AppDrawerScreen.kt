@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,18 +37,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.LauncherSettings
-import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.ui.theme.MontserratFontFamily
+
+@Immutable
+sealed interface DrawerEntry {
+    val key: String
+
+    @Immutable
+    data class Header(val letter: Char) : DrawerEntry {
+        override val key: String = "h_$letter"
+    }
+
+    @Immutable
+    data class App(val info: AppInfo) : DrawerEntry {
+        override val key: String = info.id
+    }
+}
+
+fun buildDrawerEntries(apps: List<AppInfo>): Pair<List<DrawerEntry>, Map<Char, Int>> {
+    val entries = ArrayList<DrawerEntry>(apps.size + 28)
+    val indexMap = HashMap<Char, Int>(28)
+    var lastLetter: Char? = null
+    for (app in apps) {
+        val letter = app.firstLetter
+        if (letter != lastLetter) {
+            indexMap[letter] = entries.size
+            entries.add(DrawerEntry.Header(letter))
+            lastLetter = letter
+        }
+        entries.add(DrawerEntry.App(app))
+    }
+    return entries to indexMap
+}
 
 @Composable
 fun AppDrawerScreen(
     allApps: List<AppInfo>,
+    defaultEntries: List<DrawerEntry>,
+    defaultLetterIndexMap: Map<Char, Int>,
     settings: LauncherSettings,
     scrubLetter: Char?,
     scrubTick: Int,
@@ -56,37 +89,33 @@ fun AppDrawerScreen(
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
-    onClose: () -> Unit
+    onOpenSettings: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
-    val isTerminal = settings.template == LauncherTemplate.MONO_TERMINAL
 
-    val filteredApps = remember(allApps, query) {
-        if (query.isBlank()) allApps
-        else allApps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+    val favoriteSet = remember(settings.favoritePackages) {
+        settings.favoritePackages.toHashSet()
     }
 
-    val grouped = remember(filteredApps) {
-        filteredApps.groupBy { it.firstLetter }.toSortedMap()
-    }
-
-    val letterIndexMap = remember(grouped) {
-        val map = mutableMapOf<Char, Int>()
-        var idx = 0
-        grouped.forEach { (letter, apps) ->
-            map[letter] = idx
-            idx += 1 + apps.size
+    // Zero computation when query is blank — reuses pre-flattened list directly!
+    val (entries, _) = remember(query, allApps, defaultEntries, defaultLetterIndexMap) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            defaultEntries to defaultLetterIndexMap
+        } else {
+            val filtered = allApps.filter { it.label.contains(trimmed, ignoreCase = true) }
+            buildDrawerEntries(filtered)
         }
-        map
     }
 
-    // Live zero-lag scroll whenever the user drags on the right-edge NiagaraAlphabetRail
     LaunchedEffect(scrubLetter, scrubTick) {
         if (scrubLetter != null) {
             if (query.isNotEmpty()) query = ""
-            val target = letterIndexMap[scrubLetter]
+            val target = defaultLetterIndexMap[scrubLetter]
             if (target != null) {
                 listState.scrollToItem(target)
             }
@@ -100,9 +129,9 @@ fun AppDrawerScreen(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(top = 12.dp, bottom = 8.dp)
@@ -110,7 +139,7 @@ fun AppDrawerScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 48.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
@@ -126,8 +155,8 @@ fun AppDrawerScreen(
                 onValueChange = { query = it },
                 placeholder = {
                     Text(
-                        text = if (isTerminal) "search ${allApps.size} apps..." else "Cari ${allApps.size} aplikasi...",
-                        fontFamily = if (isTerminal) FontFamily.Monospace else MontserratFontFamily,
+                        text = "Cari ${allApps.size} aplikasi...",
+                        fontFamily = MontserratFontFamily,
                         fontSize = 14.sp
                     )
                 },
@@ -151,11 +180,18 @@ fun AppDrawerScreen(
                     .weight(1f)
                     .focusRequester(focusRequester)
             )
+
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Pengaturan",
+                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Vertical Niagara-style App List (leave space on right edge for persistent NiagaraAlphabetRail)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -164,38 +200,47 @@ fun AppDrawerScreen(
                 .fillMaxHeight()
                 .padding(start = 24.dp, end = 52.dp)
         ) {
-            grouped.forEach { (letter, apps) ->
-                item(key = "header_$letter") {
-                    Text(
-                        text = if (isTerminal) "// $letter" else letter.toString(),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontFamily = if (isTerminal) FontFamily.Monospace else MontserratFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
-                    )
-                }
-                items(apps, key = { "${it.packageName}/${it.activityName}" }) { app ->
-                    AppRow(
-                        app = app,
-                        isFavorite = app.packageName in settings.favoritePackages,
-                        showIcon = settings.showAppIcons,
-                        monochromeIcon = settings.monochromeIcons,
-                        textScale = settings.textSizePreset.scale,
-                        terminalStyle = isTerminal,
-                        onClick = {
-                            onLaunchApp(app)
-                            onClose()
-                        },
-                        onToggleFavorite = { onToggleFavorite(app.packageName) },
-                        onHideApp = { onHideApp(app.packageName) },
-                        onAppInfo = { onAppInfo(app.packageName) },
-                        onUninstall = { onUninstall(app.packageName) }
-                    )
+            items(
+                items = entries,
+                key = { it.key },
+                contentType = { if (it is DrawerEntry.Header) "header" else "app" }
+            ) { entry ->
+                when (entry) {
+                    is DrawerEntry.Header -> {
+                        Text(
+                            text = entry.letter.toString(),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontFamily = MontserratFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
+                        )
+                    }
+
+                    is DrawerEntry.App -> {
+                        val app = entry.info
+                        AppRow(
+                            app = app,
+                            isFavorite = app.packageName in favoriteSet,
+                            showIcon = settings.showAppIcons,
+                            monochromeIcon = settings.monochromeIcons,
+                            textScale = settings.textSizePreset.scale,
+                            onClick = {
+                                onLaunchApp(app)
+                                onClose()
+                            },
+                            onToggleFavorite = { onToggleFavorite(app.packageName) },
+                            onHideApp = { onHideApp(app.packageName) },
+                            onAppInfo = { onAppInfo(app.packageName) },
+                            onUninstall = { onUninstall(app.packageName) }
+                        )
+                    }
                 }
             }
-            item { Spacer(modifier = Modifier.height(24.dp)) }
+            item(key = "bottom_spacer", contentType = "spacer") {
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 }

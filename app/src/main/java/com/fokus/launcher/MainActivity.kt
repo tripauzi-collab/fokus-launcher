@@ -9,18 +9,25 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,17 +36,21 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.AppRepository
@@ -51,9 +62,11 @@ import com.fokus.launcher.data.UpdateCheckResult
 import com.fokus.launcher.data.UpdateInfo
 import com.fokus.launcher.service.FokusAccessibilityService
 import com.fokus.launcher.ui.AppDrawerScreen
+import com.fokus.launcher.ui.HomeClockData
 import com.fokus.launcher.ui.HomeScreen
 import com.fokus.launcher.ui.NiagaraAlphabetRail
 import com.fokus.launcher.ui.SettingsScreen
+import com.fokus.launcher.ui.buildDrawerEntries
 import com.fokus.launcher.ui.theme.FokusLauncherTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,6 +95,7 @@ class MainActivity : ComponentActivity() {
     private var drawerAutoFocusSearch by mutableStateOf(false)
     private var currentWidgetView by mutableStateOf<AppWidgetHostView?>(null)
     private var nowMillis by mutableStateOf(System.currentTimeMillis())
+    private var batteryPercent by mutableIntStateOf(100)
 
     private var isAccessibilityEnabled by mutableStateOf(false)
     private var showAccessibilityDialog by mutableStateOf(false)
@@ -137,6 +151,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) {
+                batteryPercent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+            }
+        }
+    }
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshApps()
@@ -156,6 +180,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (currentScreen != LauncherScreen.HOME) {
+                    drawerAutoFocusSearch = false
                     currentScreen = LauncherScreen.HOME
                 }
             }
@@ -167,103 +192,117 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by preferences.settings.collectAsState()
+            val view = LocalView.current
 
-            val visibleApps = allApps.filterNot { it.packageName in settings.hiddenPackages }
-            val hiddenApps = allApps.filter { it.packageName in settings.hiddenPackages }
-            val favoriteApps = settings.favoritePackages.mapNotNull { pkg ->
-                visibleApps.firstOrNull { it.packageName == pkg }
-            }
-            val availableLetters = visibleApps.map { it.firstLetter }.distinct().sorted()
+            // Switch status bar icon color automatically for bright misty sky on Nordic Fog Home
+            val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
+                settings.useBuiltInWallpaper &&
+                settings.template == LauncherTemplate.NORDIC_FOG
 
-            val nowDate = Date(nowMillis)
-            val calendar = Calendar.getInstance().apply { time = nowDate }
-            val hour = calendar.get(Calendar.HOUR_OF_DAY)
-            val greetingPrefix = when (hour) {
-                in 5..11 -> "GOOD MORNING"
-                in 12..16 -> "GOOD AFTERNOON"
-                in 17..21 -> "GOOD EVENING"
-                else -> "GOOD NIGHT"
-            }
-            val greetingText = if (settings.userName.isBlank()) {
-                greetingPrefix
-            } else {
-                "$greetingPrefix, ${settings.userName.trim()}"
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = useDarkStatusBarIcons
+                controller.isAppearanceLightNavigationBars = false
             }
 
-            val dayName = SimpleDateFormat("EEEE", Locale.ENGLISH).format(nowDate)
-            val dayHeadlineText = "IT'S $dayName"
+            // Memoized derived collections — zero work on animations or alphabet scrubbing
+            val visibleApps = remember(allApps, settings.hiddenPackages) {
+                allApps.filterNot { it.packageName in settings.hiddenPackages }
+            }
+            val hiddenApps = remember(allApps, settings.hiddenPackages) {
+                allApps.filter { it.packageName in settings.hiddenPackages }
+            }
+            val favoriteApps = remember(visibleApps, settings.favoritePackages) {
+                val byPkg = visibleApps.associateBy { it.packageName }
+                settings.favoritePackages.mapNotNull { byPkg[it] }
+            }
+            val availableLetters = remember(visibleApps) {
+                visibleApps.map { it.firstLetter }.distinct().sorted()
+            }
+            val (defaultDrawerEntries, defaultLetterIndexMap) = remember(visibleApps) {
+                buildDrawerEntries(visibleApps)
+            }
 
-            val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
-            val ordinal = dayOrdinal(dayOfMonth)
-            val monthYear = SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(nowDate)
-            val fullDateSubText = "$dayOfMonth$ordinal $monthYear"
+            // Memoized clock formatting — recalculates only once per minute or when userName/24h changes
+            val clock = remember(nowMillis / 60_000L, settings.userName, settings.use24HourClock) {
+                val nowDate = Date(nowMillis)
+                val calendar = Calendar.getInstance().apply { time = nowDate }
+                val hour24 = calendar.get(Calendar.HOUR_OF_DAY)
+                val greetingPrefix = when (hour24) {
+                    in 5..11 -> "GOOD MORNING"
+                    in 12..16 -> "GOOD AFTERNOON"
+                    in 17..21 -> "GOOD EVENING"
+                    else -> "GOOD NIGHT"
+                }
+                val greetingText = if (settings.userName.isBlank()) {
+                    greetingPrefix
+                } else {
+                    "$greetingPrefix, ${settings.userName.trim()}"
+                }
 
-            val timePattern = if (settings.use24HourClock) "HH:mm" else "hh:mm a"
-            val timeSubText = SimpleDateFormat(timePattern, Locale.ENGLISH).format(nowDate)
-            val shortDateText = SimpleDateFormat("EEE, MMM d", Locale.ENGLISH).format(nowDate)
+                val dayFull = SimpleDateFormat("EEEE", Locale.ENGLISH).format(nowDate)
+                val dayShort = SimpleDateFormat("EEE", Locale.ENGLISH).format(nowDate)
+                val monthShort = SimpleDateFormat("MMM", Locale.ENGLISH).format(nowDate)
+                val monthNum = SimpleDateFormat("MM", Locale.ENGLISH).format(nowDate)
+                val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
+                val ordinal = dayOrdinal(dayOfMonth)
+                val monthYear = SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(nowDate)
+                val timePattern = if (settings.use24HourClock) "HH:mm" else "hh:mm a"
+                val hourPattern = if (settings.use24HourClock) "HH" else "hh"
+
+                HomeClockData(
+                    greetingText = greetingText,
+                    dayHeadlineText = "IT'S $dayFull",
+                    fullDateSubText = "$dayOfMonth$ordinal $monthYear",
+                    timeSubText = SimpleDateFormat(timePattern, Locale.ENGLISH).format(nowDate),
+                    shortDateText = SimpleDateFormat("EEE, MMM d", Locale.ENGLISH).format(nowDate),
+                    dayOfMonthText = dayOfMonth.toString(),
+                    dayPaddedText = dayOfMonth.toString().padStart(2, '0'),
+                    ordinalText = ordinal,
+                    weekdayShortText = dayShort,
+                    weekdayFullText = dayFull,
+                    monthShortText = monthShort,
+                    monthNumberText = monthNum,
+                    hourText = SimpleDateFormat(hourPattern, Locale.ENGLISH).format(nowDate),
+                    minuteText = SimpleDateFormat("mm", Locale.ENGLISH).format(nowDate)
+                )
+            }
 
             LaunchedEffect(Unit) {
                 nowMillis = System.currentTimeMillis()
             }
+
+            // GPU-only subtle depth animation for HomeScreen when Drawer opens
+            val isHomeActive = currentScreen == LauncherScreen.HOME
+            val homeAlpha by animateFloatAsState(
+                targetValue = if (isHomeActive) 1f else 0.25f,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                label = "home_alpha"
+            )
+            val homeScale by animateFloatAsState(
+                targetValue = if (isHomeActive) 1f else 0.96f,
+                animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                label = "home_scale"
+            )
 
             FokusLauncherTheme(
                 themeMode = settings.themeMode,
                 accentPreset = settings.accentPreset
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Built-in Template Background Layer
+                    // Built-in Template Wallpaper Layer
                     if (settings.useBuiltInWallpaper) {
-                        when (settings.template) {
-                            LauncherTemplate.COASTLINE_NOIR -> {
-                                Image(
-                                    painter = painterResource(id = R.drawable.bg_dark_coastline),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            LauncherTemplate.DUNE_EDITORIAL -> {
-                                Image(
-                                    painter = painterResource(id = R.drawable.bg_dark_dunes),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            LauncherTemplate.ZEN_MIST -> {
-                                Image(
-                                    painter = painterResource(id = R.drawable.bg_dark_mist),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            LauncherTemplate.MONO_TERMINAL -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color(0xFF050706))
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val step = 52f
-                                        val dotColor = Color(0xFF4ADE80).copy(alpha = 0.08f)
-                                        var x = size.width * 0.52f
-                                        while (x < size.width) {
-                                            var y = step
-                                            while (y < size.height) {
-                                                drawCircle(
-                                                    color = dotColor,
-                                                    radius = 1.6f,
-                                                    center = Offset(x, y)
-                                                )
-                                                y += step
-                                            }
-                                            x += step
-                                        }
-                                    }
-                                }
-                            }
+                        val bgRes = when (settings.template) {
+                            LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
+                            LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
+                            LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
                         }
+                        Image(
+                            painter = painterResource(id = bgRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
 
                     Box(
@@ -271,93 +310,115 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = settings.wallpaperDimAlpha))
                     ) {
-                        AnimatedContent(
-                            targetState = currentScreen,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "launcher_screen"
-                        ) { screen ->
-                            when (screen) {
-                                LauncherScreen.HOME -> HomeScreen(
-                                    greetingText = greetingText,
-                                    dayNameText = dayName,
-                                    dayHeadlineText = dayHeadlineText,
-                                    fullDateSubText = fullDateSubText,
-                                    timeSubText = timeSubText,
-                                    shortDateText = shortDateText,
-                                    favoriteApps = favoriteApps,
-                                    settings = settings,
-                                    widgetView = currentWidgetView,
-                                    onLaunchApp = { appRepository.launchApp(it) },
-                                    onToggleFavorite = { preferences.toggleFavorite(it) },
-                                    onHideApp = { preferences.setHidden(it, true) },
-                                    onAppInfo = { appRepository.openAppInfo(it) },
-                                    onUninstall = { appRepository.uninstallApp(it) },
-                                    onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
-                                    onSwipeUp = { performGesture(settings.swipeUpAction) },
-                                    onSwipeDown = { performGesture(settings.swipeDownAction) },
-                                    onDoubleTap = { performGesture(settings.doubleTapAction) }
-                                )
-
-                                LauncherScreen.DRAWER -> AppDrawerScreen(
-                                    allApps = visibleApps,
-                                    settings = settings,
-                                    scrubLetter = scrubLetter,
-                                    scrubTick = scrubTick,
-                                    autoFocusSearch = drawerAutoFocusSearch,
-                                    onLaunchApp = { appRepository.launchApp(it) },
-                                    onToggleFavorite = { preferences.toggleFavorite(it) },
-                                    onHideApp = { preferences.setHidden(it, true) },
-                                    onAppInfo = { appRepository.openAppInfo(it) },
-                                    onUninstall = { appRepository.uninstallApp(it) },
-                                    onClose = {
-                                        drawerAutoFocusSearch = false
-                                        currentScreen = LauncherScreen.HOME
-                                    }
-                                )
-
-                                LauncherScreen.SETTINGS -> SettingsScreen(
-                                    settings = settings,
-                                    hiddenApps = hiddenApps,
-                                    isAccessibilityEnabled = isAccessibilityEnabled,
-                                    currentVersion = appUpdater.getCurrentVersionName(),
-                                    isCheckingUpdate = isCheckingUpdate,
-                                    updateStatusMessage = updateStatusMessage,
-                                    availableUpdate = availableUpdate,
-                                    downloadProgress = downloadProgress,
-                                    onApplyTemplate = { preferences.applyTemplate(it) },
-                                    onUserNameChange = { preferences.setUserName(it) },
-                                    onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
-                                    onMonochromeIconsChange = { preferences.setMonochromeIcons(it) },
-                                    onThemeModeChange = { preferences.setThemeMode(it) },
-                                    onAccentChange = { preferences.setAccentPreset(it) },
-                                    onTextSizeChange = { preferences.setTextSizePreset(it) },
-                                    onShowIconsChange = { preferences.setShowAppIcons(it) },
-                                    onUse24HourChange = { preferences.setUse24HourClock(it) },
-                                    onDimAlphaChange = { preferences.setWallpaperDimAlpha(it) },
-                                    onSwipeUpChange = { preferences.setSwipeUpAction(it) },
-                                    onSwipeDownChange = { preferences.setSwipeDownAction(it) },
-                                    onDoubleTapChange = { preferences.setDoubleTapAction(it) },
-                                    onOpenAccessibilitySettings = { openAccessibilitySettings() },
-                                    onOpenSelfAppInfo = { appRepository.openAppInfo(packageName) },
-                                    onPickWidget = { launchWidgetPicker() },
-                                    onRemoveWidget = { removeSavedWidget() },
-                                    onUnhideApp = { preferences.setHidden(it, false) },
-                                    onCheckUpdate = { checkForAppUpdate() },
-                                    onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
-                                    onOpenDefaultLauncherSettings = {
-                                        runCatching {
-                                            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                                        }
-                                    },
-                                    onClose = { currentScreen = LauncherScreen.HOME }
-                                )
+                        // HomeScreen stays mounted underneath for 0ms lag when entering/exiting App Drawer
+                        HomeScreen(
+                            clock = clock,
+                            batteryPercent = batteryPercent,
+                            favoriteApps = favoriteApps,
+                            settings = settings,
+                            widgetView = currentWidgetView,
+                            onLaunchApp = { appRepository.launchApp(it) },
+                            onToggleFavorite = { preferences.toggleFavorite(it) },
+                            onHideApp = { preferences.setHidden(it, true) },
+                            onAppInfo = { appRepository.openAppInfo(it) },
+                            onUninstall = { appRepository.uninstallApp(it) },
+                            onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
+                            onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
+                            onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
+                            onMediaNext = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
+                            onSwipeUp = { performGesture(settings.swipeUpAction) },
+                            onSwipeDown = { performGesture(settings.swipeDownAction) },
+                            onDoubleTap = { performGesture(settings.doubleTapAction) },
+                            modifier = Modifier.graphicsLayer {
+                                alpha = homeAlpha
+                                scaleX = homeScale
+                                scaleY = homeScale
                             }
+                        )
+
+                        // Buttery-smooth GPU overlay transition for Vertical App Drawer
+                        AnimatedVisibility(
+                            visible = currentScreen == LauncherScreen.DRAWER,
+                            enter = fadeIn(tween(145, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(175, easing = FastOutSlowInEasing)) { it / 20 },
+                            exit = fadeOut(tween(125, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(135, easing = FastOutSlowInEasing)) { it / 24 }
+                        ) {
+                            AppDrawerScreen(
+                                allApps = visibleApps,
+                                defaultEntries = defaultDrawerEntries,
+                                defaultLetterIndexMap = defaultLetterIndexMap,
+                                settings = settings,
+                                scrubLetter = scrubLetter,
+                                scrubTick = scrubTick,
+                                autoFocusSearch = drawerAutoFocusSearch,
+                                onLaunchApp = { appRepository.launchApp(it) },
+                                onToggleFavorite = { preferences.toggleFavorite(it) },
+                                onHideApp = { preferences.setHidden(it, true) },
+                                onAppInfo = { appRepository.openAppInfo(it) },
+                                onUninstall = { appRepository.uninstallApp(it) },
+                                onOpenSettings = {
+                                    drawerAutoFocusSearch = false
+                                    currentScreen = LauncherScreen.SETTINGS
+                                },
+                                onClose = {
+                                    drawerAutoFocusSearch = false
+                                    currentScreen = LauncherScreen.HOME
+                                }
+                            )
                         }
 
-                        // Persistent Niagara-style right-edge Alphabet Scrubber across HOME & DRAWER
+                        // Settings overlay
+                        AnimatedVisibility(
+                            visible = currentScreen == LauncherScreen.SETTINGS,
+                            enter = fadeIn(tween(145, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(185, easing = FastOutSlowInEasing)) { it / 16 },
+                            exit = fadeOut(tween(125, easing = FastOutSlowInEasing))
+                        ) {
+                            SettingsScreen(
+                                settings = settings,
+                                hiddenApps = hiddenApps,
+                                isAccessibilityEnabled = isAccessibilityEnabled,
+                                currentVersion = appUpdater.getCurrentVersionName(),
+                                isCheckingUpdate = isCheckingUpdate,
+                                updateStatusMessage = updateStatusMessage,
+                                availableUpdate = availableUpdate,
+                                downloadProgress = downloadProgress,
+                                onApplyTemplate = { preferences.applyTemplate(it) },
+                                onUserNameChange = { preferences.setUserName(it) },
+                                onLocationTagChange = { preferences.setLocationTag(it) },
+                                onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
+                                onMonochromeIconsChange = { preferences.setMonochromeIcons(it) },
+                                onThemeModeChange = { preferences.setThemeMode(it) },
+                                onAccentChange = { preferences.setAccentPreset(it) },
+                                onTextSizeChange = { preferences.setTextSizePreset(it) },
+                                onShowIconsChange = { preferences.setShowAppIcons(it) },
+                                onUse24HourChange = { preferences.setUse24HourClock(it) },
+                                onDimAlphaChange = { preferences.setWallpaperDimAlpha(it) },
+                                onSwipeUpChange = { preferences.setSwipeUpAction(it) },
+                                onSwipeDownChange = { preferences.setSwipeDownAction(it) },
+                                onDoubleTapChange = { preferences.setDoubleTapAction(it) },
+                                onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                                onOpenSelfAppInfo = { appRepository.openAppInfo(packageName) },
+                                onPickWidget = { launchWidgetPicker() },
+                                onRemoveWidget = { removeSavedWidget() },
+                                onUnhideApp = { preferences.setHidden(it, false) },
+                                onCheckUpdate = { checkForAppUpdate() },
+                                onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
+                                onOpenDefaultLauncherSettings = {
+                                    runCatching {
+                                        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                                    }
+                                },
+                                onClose = { currentScreen = LauncherScreen.HOME }
+                            )
+                        }
+
+                        // Lower-60% Niagara Alphabet Scrubber: 100% hidden on Home, revealed inside App Drawer!
                         if (currentScreen != LauncherScreen.SETTINGS) {
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
+                                showLetters = currentScreen == LauncherScreen.DRAWER,
                                 onScrubLetter = { letter ->
                                     drawerAutoFocusSearch = false
                                     scrubLetter = letter
@@ -366,8 +427,7 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = LauncherScreen.DRAWER
                                     }
                                 },
-                                onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
-                                modifier = Modifier.align(Alignment.CenterEnd)
+                                modifier = Modifier.align(Alignment.BottomEnd)
                             )
                         }
 
@@ -378,7 +438,7 @@ class MainActivity : ComponentActivity() {
                                 text = {
                                     Text(
                                         "Untuk mengunci layar dengan ketuk dua kali (Double Tap), aktifkan layanan 'Fokus Launcher' di Pengaturan Aksesibilitas.\n\n" +
-                                            "Tips Android 13+: Jika tombol aksesibilitas terkunci (abu-abu), pilih 'Info Aplikasi' dulu → ketuk titik 3 kanan atas → 'Izinkan setelan terbatas'."
+                                            "Tips Poco / HyperOS & Android 13+: jika opsi aksesibilitas abu-abu ('Controlled by Restricted Setting'), buka 'Info Aplikasi' → scroll paling bawah → nyalakan 'Allow restricted settings', lalu kembali ke Aksesibilitas."
                                     )
                                 },
                                 confirmButton = {
@@ -426,6 +486,18 @@ class MainActivity : ComponentActivity() {
         }
         registerReceiver(timeReceiver, timeFilter)
 
+        val batteryIntent = registerReceiver(
+            batteryReceiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        )
+        batteryIntent?.let {
+            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level >= 0 && scale > 0) {
+                batteryPercent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
+            }
+        }
+
         val pkgFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -439,12 +511,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         runCatching { appWidgetHost.stopListening() }
         runCatching { unregisterReceiver(timeReceiver) }
+        runCatching { unregisterReceiver(batteryReceiver) }
         runCatching { unregisterReceiver(packageReceiver) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        drawerAutoFocusSearch = false
         currentScreen = LauncherScreen.HOME
+    }
+
+    private fun sendMediaKey(keyCode: Int) {
+        runCatching {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val now = SystemClock.uptimeMillis()
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
     }
 
     private fun refreshApps() {

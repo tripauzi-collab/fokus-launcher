@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +73,7 @@ fun SettingsScreen(
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
     onUserNameChange: (String) -> Unit,
+    onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
     onMonochromeIconsChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -93,10 +93,11 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (UpdateInfo) -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
@@ -133,7 +134,7 @@ fun SettingsScreen(
         ) {
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
-            // Template Picker (4 Built-in Minimalist Templates)
+            // 3 Curated Editorial Templates
             item {
                 SectionTitle("Template Launcher")
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -147,15 +148,24 @@ fun SettingsScreen(
                 }
             }
 
-            // Profile / Hero Widget Name
+            // Profile / Widget Personalization
             item {
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 Spacer(modifier = Modifier.height(12.dp))
-                SectionTitle("Widget Sapaan")
+                SectionTitle("Personalisasi Widget")
                 OutlinedTextField(
                     value = settings.userName,
                     onValueChange = onUserNameChange,
-                    label = { Text("Nama di Widget (contoh: PAUZI)") },
+                    label = { Text("Nama Sapaan (contoh: PAUZI)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = settings.locationTag,
+                    onValueChange = onLocationTagChange,
+                    label = { Text("Label Kota / Tag (untuk Crimson Carbon & Nordic Fog)") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -167,7 +177,7 @@ fun SettingsScreen(
                 SectionTitle("Gaya Minimalis")
                 ToggleRow(
                     title = "Background Bawaan Template",
-                    subtitle = "Gunakan wallpaper bawaan sesuai template yang dipilih",
+                    subtitle = "Gunakan wallpaper khusus sesuai template yang dipilih",
                     checked = settings.useBuiltInWallpaper,
                     onCheckedChange = onUseBuiltInWallpaperChange
                 )
@@ -181,7 +191,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "Tampilkan Ikon Aplikasi",
-                    subtitle = "Matikan untuk mode teks murni",
+                    subtitle = "Matikan untuk mode teks murni di Coastline Noir & App Drawer",
                     checked = settings.showAppIcons,
                     onCheckedChange = onShowIconsChange
                 )
@@ -232,7 +242,7 @@ fun SettingsScreen(
                         }
                         if (!isAccessibilityEnabled) {
                             Text(
-                                text = "Jika opsi aksesibilitas terkunci di Android 13+, buka Info Aplikasi → titik 3 kanan atas → Izinkan setelan terbatas.",
+                                text = "Di Poco / HyperOS & Android 13+: jika abu-abu, buka Info Aplikasi → scroll paling bawah → nyalakan 'Allow restricted settings', lalu kembali ke Aksesibilitas.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp
@@ -452,6 +462,12 @@ private fun TemplateCard(
         MaterialTheme.colorScheme.surfaceVariant
     }
 
+    val previewRes = when (template) {
+        LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
+        LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
+        LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -469,50 +485,20 @@ private fun TemplateCard(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Mini visual preview thumbnail
         Box(
             modifier = Modifier
-                .size(width = 48.dp, height = 66.dp)
+                .size(width = 48.dp, height = 68.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF070708))
                 .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
-            when (template) {
-                LauncherTemplate.COASTLINE_NOIR -> {
-                    Image(
-                        painter = painterResource(id = R.drawable.bg_dark_coastline),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                LauncherTemplate.DUNE_EDITORIAL -> {
-                    Image(
-                        painter = painterResource(id = R.drawable.bg_dark_dunes),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                LauncherTemplate.ZEN_MIST -> {
-                    Image(
-                        painter = painterResource(id = R.drawable.bg_dark_mist),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                LauncherTemplate.MONO_TERMINAL -> {
-                    Text(
-                        text = ">_",
-                        color = Color(0xFF4ADE80),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            Image(
+                painter = painterResource(id = previewRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         Spacer(modifier = Modifier.width(14.dp))

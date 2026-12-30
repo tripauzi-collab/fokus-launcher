@@ -12,19 +12,15 @@ enum class LauncherTemplate(
 ) {
     COASTLINE_NOIR(
         label = "Coastline Noir",
-        subtitle = "Widget vertikal IT'S <HARI>, pantai gelap, ikon monokrom"
+        subtitle = "Widget vertikal IT'S <HARI>, pantai gelap, daftar ikon putih"
     ),
-    DUNE_EDITORIAL(
-        label = "Dune Editorial",
-        subtitle = "Tipografi majalah bold, gurun gelap, aksen emas hangat"
+    CRIMSON_CARBON(
+        label = "Crimson Carbon",
+        subtitle = "Gelombang karbon 3D, hari merah vertikal + bulan outline, dock bawah"
     ),
-    ZEN_MIST(
-        label = "Zen Mist",
-        subtitle = "Jam tenang minimalis, pegunungan berkabut, fokus tinggi"
-    ),
-    MONO_TERMINAL(
-        label = "Mono Terminal",
-        subtitle = "Gaya terminal teknis, AMOLED hitam pekat, font monospace"
+    NORDIC_FOG(
+        label = "Nordic Fog",
+        subtitle = "Hutan kabut monokrom, jam hitam raksasa, kontrol musik & baterai"
     )
 }
 
@@ -37,10 +33,10 @@ enum class ThemeMode(val label: String) {
 
 enum class AccentPreset(val label: String, val hex: Long) {
     MONO("Monokrom", 0xFFF5F3EF),
+    CRIMSON("Merah Crimson", 0xFFE53935),
     AMBER("Emas Hangat", 0xFFD9A86C),
     SKY("Biru Langit", 0xFF38BDF8),
-    SAGE("Hijau Sage", 0xFF4ADE80),
-    ROSE("Rose Minimal", 0xFFFB7185)
+    SAGE("Hijau Sage", 0xFF4ADE80)
 }
 
 enum class TextSizePreset(val label: String, val scale: Float) {
@@ -63,6 +59,7 @@ data class LauncherSettings(
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
+    val locationTag: String = "INDONESIA",
     val useBuiltInWallpaper: Boolean = true,
     val monochromeIcons: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.AMOLED,
@@ -89,7 +86,6 @@ class LauncherPreferences(context: Context) {
         val hidden = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
 
         var doubleTap = enumValueOrDefault(prefs.getString(KEY_DOUBLE_TAP, null), GestureAction.LOCK_SCREEN)
-        // One-time migration for v2.0.0 users so double-tap defaults to Lock Screen in v2.1.0
         if (!prefs.getBoolean(KEY_MIGRATED_V21_LOCK, false)) {
             if (doubleTap == GestureAction.OPEN_SEARCH) {
                 doubleTap = GestureAction.LOCK_SCREEN
@@ -100,17 +96,27 @@ class LauncherPreferences(context: Context) {
                 .apply()
         }
 
+        val savedTemplateRaw = prefs.getString(KEY_TEMPLATE, null)
+        val template = enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
+        val wasRemovedTemplate = savedTemplateRaw != null &&
+            LauncherTemplate.entries.none { it.name == savedTemplateRaw }
+
+        val showIcons = if (wasRemovedTemplate) true else prefs.getBoolean(KEY_SHOW_ICONS, true)
+        val accent = if (wasRemovedTemplate) AccentPreset.MONO
+        else enumValueOrDefault(prefs.getString(KEY_ACCENT, null), AccentPreset.MONO)
+
         return LauncherSettings(
-            template = enumValueOrDefault(prefs.getString(KEY_TEMPLATE, null), LauncherTemplate.COASTLINE_NOIR),
+            template = template,
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
+            locationTag = prefs.getString(KEY_LOCATION_TAG, "INDONESIA") ?: "INDONESIA",
             useBuiltInWallpaper = prefs.getBoolean(KEY_BUILTIN_WALLPAPER, true),
             monochromeIcons = prefs.getBoolean(KEY_MONO_ICONS, true),
             themeMode = enumValueOrDefault(prefs.getString(KEY_THEME, null), ThemeMode.AMOLED),
-            accentPreset = enumValueOrDefault(prefs.getString(KEY_ACCENT, null), AccentPreset.MONO),
+            accentPreset = accent,
             textSizePreset = enumValueOrDefault(prefs.getString(KEY_TEXT_SIZE, null), TextSizePreset.MEDIUM),
-            showAppIcons = prefs.getBoolean(KEY_SHOW_ICONS, true),
+            showAppIcons = showIcons,
             use24HourClock = prefs.getBoolean(KEY_24H_CLOCK, true),
             wallpaperDimAlpha = prefs.getFloat(KEY_DIM_ALPHA, 0.0f),
             swipeUpAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_UP, null), GestureAction.OPEN_DRAWER),
@@ -128,6 +134,7 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
+            .putString(KEY_LOCATION_TAG, next.locationTag)
             .putBoolean(KEY_BUILTIN_WALLPAPER, next.useBuiltInWallpaper)
             .putBoolean(KEY_MONO_ICONS, next.monochromeIcons)
             .putString(KEY_THEME, next.themeMode.name)
@@ -154,31 +161,22 @@ class LauncherPreferences(context: Context) {
                 showAppIcons = true,
                 wallpaperDimAlpha = 0.0f
             )
-            LauncherTemplate.DUNE_EDITORIAL -> current.copy(
+            LauncherTemplate.CRIMSON_CARBON -> current.copy(
                 template = template,
                 themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.AMBER,
+                accentPreset = AccentPreset.CRIMSON,
                 useBuiltInWallpaper = true,
                 monochromeIcons = true,
                 showAppIcons = true,
-                wallpaperDimAlpha = 0.05f
+                wallpaperDimAlpha = 0.0f
             )
-            LauncherTemplate.ZEN_MIST -> current.copy(
+            LauncherTemplate.NORDIC_FOG -> current.copy(
                 template = template,
                 themeMode = ThemeMode.AMOLED,
                 accentPreset = AccentPreset.MONO,
                 useBuiltInWallpaper = true,
                 monochromeIcons = true,
                 showAppIcons = true,
-                wallpaperDimAlpha = 0.05f
-            )
-            LauncherTemplate.MONO_TERMINAL -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.SAGE,
-                useBuiltInWallpaper = true,
-                monochromeIcons = true,
-                showAppIcons = false,
                 wallpaperDimAlpha = 0.0f
             )
         }
@@ -200,6 +198,7 @@ class LauncherPreferences(context: Context) {
     }
 
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
+    fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
     fun setMonochromeIcons(mono: Boolean) = update { it.copy(monochromeIcons = mono) }
     fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
@@ -223,6 +222,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"
+        private const val KEY_LOCATION_TAG = "location_tag"
         private const val KEY_BUILTIN_WALLPAPER = "builtin_wallpaper"
         private const val KEY_MONO_ICONS = "monochrome_icons"
         private const val KEY_THEME = "theme_mode"

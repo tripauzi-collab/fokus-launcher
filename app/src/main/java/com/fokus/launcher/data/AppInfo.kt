@@ -1,16 +1,19 @@
 package com.fokus.launcher.data
 
-import android.graphics.drawable.Drawable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
 
+@Immutable
 data class AppInfo(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val icon: Drawable? = null
+    val iconBitmap: ImageBitmap? = null
 ) {
-    val firstLetter: Char
-        get() {
-            val ch = label.trim().firstOrNull()?.uppercaseChar() ?: '#'
-            return if (ch in 'A'..'Z') ch else '#'
-        }
+    val id: String = "$packageName/$activityName"
+
+    val firstLetter: Char = run {
+        val ch = label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+        if (ch in 'A'..'Z') ch else '#'
+    }
 }
