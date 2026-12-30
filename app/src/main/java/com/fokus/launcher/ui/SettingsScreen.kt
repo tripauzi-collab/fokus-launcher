@@ -3,12 +3,10 @@ package com.fokus.launcher.ui
 import android.appwidget.AppWidgetManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,7 +52,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -779,18 +779,22 @@ private fun IconsAppearanceSubPage(
         }
     }
 
-    val previewTransition = rememberInfiniteTransition(label = "settings_icon_orbit")
-    val orbitPhaseState = previewTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "settings_orbit_phase"
-    )
-    val liveOrbitProvider: (() -> Float)? = if (settings.animateIcons) {
-        remember(orbitPhaseState) { { orbitPhaseState.value } }
+    // Zero-idle one-shot spring spin on tap or style change (0% idle CPU/GPU — never runs a 120Hz loop!)
+    val previewSpin = remember { Animatable(0f) }
+    var spinTrigger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settings.iconStyle, spinTrigger) {
+        if (settings.animateIcons && settings.iconStyle == IconStyle.ORBIT_DOTS) {
+            previewSpin.animateTo(
+                targetValue = previewSpin.value + 160f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessVeryLow
+                )
+            )
+        }
+    }
+    val previewAngleProvider: (() -> Float)? = if (settings.animateIcons) {
+        remember(previewSpin) { { previewSpin.value } }
     } else {
         null
     }
@@ -803,15 +807,17 @@ private fun IconsAppearanceSubPage(
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // Live Interactive Icon Showcase Bar
+        // Interactive One-Shot Icon Showcase Bar (tap to spin!)
         item {
-            SectionLabel("PREVIEW IKON AKTIF (LIVE)")
+            SectionLabel("PREVIEW IKON AKTIF (KETUK UNTUK PUTAR)")
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color(0xFF09090C),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
                     .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+                    .clickable { spinTrigger += 1 }
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
@@ -828,7 +834,7 @@ private fun IconsAppearanceSubPage(
                                 style = settings.iconStyle,
                                 size = settings.iconSizeDp.coerceIn(28f, 52f).dp,
                                 fontFamily = activeFont,
-                                orbitPhaseProvider = liveOrbitProvider
+                                orbitAngleProvider = previewAngleProvider
                             )
                         }
                     }
@@ -872,7 +878,7 @@ private fun IconsAppearanceSubPage(
                     style = style,
                     size = 42.dp,
                     fontFamily = activeFont,
-                    orbitPhaseProvider = if (style == IconStyle.ORBIT_DOTS) liveOrbitProvider else null
+                    orbitAngleProvider = if (style == IconStyle.ORBIT_DOTS) previewAngleProvider else null
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -912,7 +918,7 @@ private fun IconsAppearanceSubPage(
                 Spacer(modifier = Modifier.height(14.dp))
                 ToggleRow(
                     title = "Animasi Ikon Interaktif",
-                    subtitle = "Animasi orbit halus di App Drawer & efek sentuh membal (0% CPU saat layar standby)",
+                    subtitle = "Orbit berputar halus mengikuti scroll & sentuhan (0% CPU saat diam — hemat baterai)",
                     checked = settings.animateIcons,
                     onCheckedChange = onAnimateIconsChange
                 )

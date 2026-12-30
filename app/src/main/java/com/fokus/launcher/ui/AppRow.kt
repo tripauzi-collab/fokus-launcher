@@ -55,7 +55,7 @@ fun AppRow(
     fontWeightPreset: FontWeightPreset,
     fontSizeSp: Float,
     animateIcons: Boolean = true,
-    orbitPhaseProvider: (() -> Float)? = null,
+    orbitAngleProvider: (() -> Float)? = null,
     externalEmphasis: Float = 0f,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -105,7 +105,7 @@ fun AppRow(
                     style = iconStyle,
                     size = iconSizeDp.dp,
                     fontFamily = fontFamily,
-                    orbitPhaseProvider = if (animateIcons) orbitPhaseProvider else null,
+                    orbitAngleProvider = if (animateIcons) orbitAngleProvider else null,
                     emphasis = combinedEmphasis,
                     modifier = Modifier.graphicsLayer {
                         val s = pressScale * (1f + 0.08f * externalEmphasis)

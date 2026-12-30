@@ -1,14 +1,8 @@
 package com.fokus.launcher.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,23 +112,16 @@ fun AppDrawerScreen(
     val focusRequester = remember { FocusRequester() }
     val activeFont = remember(settings.fontPreset) { resolveFontFamily(settings.fontPreset) }
 
-    // Shared draw-phase orbital clock — ONLY active while App Drawer is open (0% Home standby CPU!)
-    val orbitPhaseProvider: (() -> Float)? = if (
+    // Scroll-linked kinetic orbital angle: ZERO background timers, ZERO idle CPU/GPU!
+    // Orbs rotate smoothly 1:1 with thumb scroll & alphabet scrub, then immediately drop to 0 FPS at rest.
+    val orbitAngleProvider: (() -> Float)? = if (
         settings.animateIcons &&
         settings.showAppIcons &&
         settings.iconStyle == IconStyle.ORBIT_DOTS
     ) {
-        val transition = rememberInfiniteTransition(label = "drawer_orbit")
-        val phaseState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 10_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "orbit_phase"
-        )
-        remember(phaseState) { { phaseState.value } }
+        remember(listState) {
+            { (listState.firstVisibleItemIndex * 34f) + (listState.firstVisibleItemScrollOffset * 0.16f) }
+        }
     } else {
         null
     }
@@ -313,7 +300,7 @@ fun AppDrawerScreen(
                             fontWeightPreset = settings.fontWeightPreset,
                             fontSizeSp = settings.menuFontSizeSp,
                             animateIcons = settings.animateIcons,
-                            orbitPhaseProvider = orbitPhaseProvider,
+                            orbitAngleProvider = orbitAngleProvider,
                             externalEmphasis = sectionEmphasis,
                             onClick = {
                                 onLaunchApp(app)

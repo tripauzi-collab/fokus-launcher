@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -15,12 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
@@ -31,21 +32,20 @@ import androidx.compose.ui.unit.sp
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.ui.theme.SoraFontFamily
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val PureIconWhite = Color(0xFFF6F4F0)
 private val CapsuleFillDark = Color(0xFF13151B)
 private val MonoBadgeFill = Color(0xFF121318)
+private val EclipseShadowDark = Color(0xFF0A0B0F)
 
 /**
- * Unified flagship icon renderer supporting 5 crisp, zero-artifact styles:
- * - ORBIT_DOTS: Kinetic geometric orbs & rings with brand-harmonized gradients (draw-phase animation = 0 recompositions)
- * - LINE_VECTOR: Razor-sharp 24x24 pure vector strokes + cohesive geometric monogram fallback
- * - GLASS_CAPSULE: Uniform luxury dark-glass squircle packaging with subtle brand aura
+ * Ultra-lightweight GPU-cached icon renderer (0 per-frame shader allocations, 0 idle CPU).
+ * Supports 5 crisp styles:
+ * - ORBIT_DOTS: 8 celestial/geometric orb designs animated ONLY by scroll/touch physics
+ * - LINE_VECTOR: Razor-sharp 24x24 pure vector strokes + matching geometric initial badge
+ * - GLASS_CAPSULE: Uniform luxury dark-glass squircle with subtle brand aura
  * - MONO_BADGE: Official Material You monochrome or crisp vector inside a clean frosted circle
- * - ORIGINAL: Uniformly normalized squircle with subtle glass rim
+ * - ORIGINAL: Uniform squircle with subtle glass edge
  */
 @Composable
 fun FokusAppIcon(
@@ -53,7 +53,7 @@ fun FokusAppIcon(
     style: IconStyle,
     size: Dp,
     fontFamily: FontFamily = SoraFontFamily,
-    orbitPhaseProvider: (() -> Float)? = null,
+    orbitAngleProvider: (() -> Float)? = null,
     emphasis: Float = 0f,
     modifier: Modifier = Modifier
 ) {
@@ -68,7 +68,7 @@ fun FokusAppIcon(
                 primaryColor = primaryColor,
                 secondaryColor = secondaryColor,
                 size = size,
-                orbitPhaseProvider = orbitPhaseProvider,
+                orbitAngleProvider = orbitAngleProvider,
                 emphasis = emphasis,
                 modifier = modifier
             )
@@ -119,7 +119,8 @@ fun FokusAppIcon(
 }
 
 /* =========================================================================
- * STYLE 1: ORBIT BULAT (ANIMASI) — 8 Kinetic Luxury Celestial/Orb Designs
+ * STYLE 1: ORBIT BULAT — GPU-Cached Shaders + Pure Scroll/Touch Rotation
+ * ZERO Brush/Shader allocations during animation or scroll!
  * ========================================================================= */
 @Composable
 private fun OrbitGeometricIcon(
@@ -128,337 +129,221 @@ private fun OrbitGeometricIcon(
     primaryColor: Color,
     secondaryColor: Color,
     size: Dp,
-    orbitPhaseProvider: (() -> Float)?,
+    orbitAngleProvider: (() -> Float)?,
     emphasis: Float,
     modifier: Modifier = Modifier
 ) {
     val seedAngleOffset = remember(seedHash) { ((seedHash and 0xFF) / 255f) * 360f }
+    val v = variant % 8
 
-    Canvas(modifier = modifier.size(size)) {
-        val rawPhase = orbitPhaseProvider?.invoke() ?: 0f
-        val r = this.size.minDimension / 2f
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val center = Offset(cx, cy)
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val r = this.size.minDimension / 2f
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
+                val center = Offset(cx, cy)
 
-        // Subtle ambient outer glow when highlighted/pressed
-        val glowAlpha = 0.16f + (0.24f * emphasis)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryColor.copy(alpha = glowAlpha), Color.Transparent),
-                center = center,
-                radius = r * (1.02f + 0.14f * emphasis)
-            ),
-            radius = r * (1.02f + 0.14f * emphasis),
-            center = center
-        )
-
-        val baseDeg = rawPhase * 360f + seedAngleOffset + emphasis * 55f
-        val pulse = if (orbitPhaseProvider != null) {
-            0.5f + 0.5f * sin((rawPhase * 2.0 * PI + seedAngleOffset * PI / 180.0)).toFloat()
-        } else {
-            0.45f
-        }
-
-        when (variant % 8) {
-            0 -> drawSolarOrbit(center, r, primaryColor, secondaryColor, baseDeg, emphasis)
-            1 -> drawTwinEclipse(center, r, primaryColor, secondaryColor, baseDeg, pulse)
-            2 -> drawPulseRipple(center, r, primaryColor, secondaryColor, rawPhase, seedAngleOffset, emphasis)
-            3 -> drawSaturnHalo(center, r, primaryColor, secondaryColor, baseDeg, pulse)
-            4 -> drawConstellationTrio(center, r, primaryColor, secondaryColor, baseDeg)
-            5 -> drawLunarCrescent(center, r, primaryColor, secondaryColor, baseDeg)
-            6 -> drawDotMatrixOrb(center, r, primaryColor, secondaryColor, baseDeg, pulse)
-            else -> drawPrismGlassBead(center, r, primaryColor, secondaryColor, baseDeg, emphasis)
-        }
-    }
-}
-
-private fun DrawScope.drawSolarOrbit(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float,
-    emphasis: Float
-) {
-    val coreR = r * (0.46f + 0.05f * emphasis)
-    val orbitR = r * 0.80f
-
-    // Delicate orbital ring
-    drawCircle(
-        color = Color.White.copy(alpha = 0.28f + 0.22f * emphasis),
-        radius = orbitR,
-        center = center,
-        style = Stroke(width = (r * 0.065f).coerceAtLeast(1.6f))
-    )
-
-    // Luminous 3D-shaded core orb
-    drawGlossyOrb(center, coreR, primary, secondary)
-
-    // Orbiting bright pearl satellite
-    val rad = angleDeg * PI / 180.0
-    val satCenter = Offset(
-        x = center.x + (orbitR * cos(rad)).toFloat(),
-        y = center.y + (orbitR * sin(rad)).toFloat()
-    )
-    drawCircle(
-        color = primary.copy(alpha = 0.45f),
-        radius = r * 0.22f,
-        center = satCenter
-    )
-    drawCircle(
-        color = Color.White.copy(alpha = 0.96f),
-        radius = r * 0.125f,
-        center = satCenter
-    )
-}
-
-private fun DrawScope.drawTwinEclipse(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float,
-    pulse: Float
-) {
-    val rad = angleDeg * PI / 180.0
-    val sep = r * (0.24f + 0.04f * pulse)
-    val c1 = Offset(center.x + (sep * cos(rad)).toFloat(), center.y + (sep * sin(rad)).toFloat())
-    val c2 = Offset(center.x - (sep * cos(rad)).toFloat(), center.y - (sep * sin(rad)).toFloat())
-
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(secondary.copy(alpha = 0.92f), secondary.copy(alpha = 0.35f)),
-            center = c2,
-            radius = r * 0.56f
-        ),
-        radius = r * 0.54f,
-        center = c2
-    )
-    drawGlossyOrb(c1, r * 0.50f, primary, secondary)
-    drawCircle(
-        color = Color.White.copy(alpha = 0.26f),
-        radius = r * 0.84f,
-        center = center,
-        style = Stroke(width = (r * 0.055f).coerceAtLeast(1.4f))
-    )
-}
-
-private fun DrawScope.drawPulseRipple(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    rawPhase: Float,
-    seedDeg: Float,
-    emphasis: Float
-) {
-    val p1 = (rawPhase + seedDeg / 360f) % 1f
-    val p2 = (p1 + 0.5f) % 1f
-
-    val ring1R = r * (0.36f + p1 * 0.56f)
-    val ring1A = ((1f - p1) * 0.62f).coerceIn(0f, 0.7f)
-    drawCircle(
-        color = primary.copy(alpha = ring1A),
-        radius = ring1R,
-        center = center,
-        style = Stroke(width = (r * 0.075f).coerceAtLeast(1.8f))
-    )
-
-    val ring2R = r * (0.36f + p2 * 0.56f)
-    val ring2A = ((1f - p2) * 0.52f).coerceIn(0f, 0.65f)
-    drawCircle(
-        color = Color.White.copy(alpha = ring2A),
-        radius = ring2R,
-        center = center,
-        style = Stroke(width = (r * 0.06f).coerceAtLeast(1.5f))
-    )
-
-    drawGlossyOrb(center, r * (0.40f + 0.06f * emphasis), primary, secondary)
-}
-
-private fun DrawScope.drawSaturnHalo(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float,
-    pulse: Float
-) {
-    val wobble = -24f + sin(angleDeg * PI / 180.0).toFloat() * 14f
-    val planetR = r * (0.50f + 0.03f * pulse)
-
-    drawGlossyOrb(center, planetR, primary, secondary)
-
-    rotate(degrees = wobble, pivot = center) {
-        drawOval(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.90f),
-                    primary.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.25f)
+                // Allocate ALL GPU Brushes ONCE per size/color change — NEVER per frame!
+                val ambientBrush = Brush.radialGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.24f), Color.Transparent),
+                    center = center,
+                    radius = r * 1.06f
                 )
-            ),
-            topLeft = Offset(center.x - r * 0.90f, center.y - r * 0.30f),
-            size = Size(r * 1.80f, r * 0.60f),
-            style = Stroke(width = (r * 0.085f).coerceAtLeast(2.0f), cap = StrokeCap.Round)
-        )
-    }
-}
+                val coreOrbR = when (v) {
+                    0 -> r * 0.46f
+                    1 -> r * 0.48f
+                    2 -> r * 0.42f
+                    3 -> r * 0.50f
+                    4 -> r * 0.34f
+                    5 -> r * 0.78f
+                    6 -> r * 0.82f
+                    else -> r * 0.76f
+                }
+                val coreBrush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = 0.90f),
+                        0.30f to primaryColor,
+                        0.88f to secondaryColor,
+                        1.0f to secondaryColor.copy(alpha = 0.74f)
+                    ),
+                    center = Offset(cx - coreOrbR * 0.30f, cy - coreOrbR * 0.30f),
+                    radius = coreOrbR * 1.50f
+                )
+                val secondaryOrbBrush = Brush.radialGradient(
+                    colors = listOf(secondaryColor.copy(alpha = 0.92f), secondaryColor.copy(alpha = 0.36f)),
+                    center = Offset(cx - r * 0.22f, cy),
+                    radius = r * 0.62f
+                )
+                val saturnRingBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.92f),
+                        primaryColor.copy(alpha = 0.56f),
+                        Color.White.copy(alpha = 0.24f)
+                    ),
+                    start = Offset(cx - r * 0.90f, cy),
+                    end = Offset(cx + r * 0.90f, cy)
+                )
+                val sweepRingBrush = Brush.sweepGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.88f),
+                        secondaryColor.copy(alpha = 0.45f),
+                        Color.White.copy(alpha = 0.72f),
+                        primaryColor.copy(alpha = 0.88f)
+                    ),
+                    center = center
+                )
+                val glassRimBrush = Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.68f), Color.Transparent),
+                    start = Offset(cx - coreOrbR, cy - coreOrbR),
+                    end = Offset(cx + coreOrbR, cy + coreOrbR)
+                )
 
-private fun DrawScope.drawConstellationTrio(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float
-) {
-    val guideR = r * 0.56f
-    drawCircle(
-        color = Color.White.copy(alpha = 0.18f),
-        radius = guideR,
-        center = center,
-        style = Stroke(width = (r * 0.05f).coerceAtLeast(1.2f))
-    )
+                val thinStroke = Stroke(width = (r * 0.065f).coerceAtLeast(1.5f))
+                val saturnStroke = Stroke(width = (r * 0.085f).coerceAtLeast(1.9f), cap = StrokeCap.Round)
+                val matrixStroke = Stroke(width = (r * 0.072f).coerceAtLeast(1.6f))
 
-    val a1 = angleDeg * PI / 180.0
-    val a2 = (angleDeg + 125f) * PI / 180.0
-    val a3 = (angleDeg + 245f) * PI / 180.0
+                onDrawBehind {
+                    val dynamicAngle = (orbitAngleProvider?.invoke() ?: 0f) + seedAngleOffset + emphasis * 50f
 
-    val p1 = Offset(center.x + (guideR * cos(a1)).toFloat(), center.y + (guideR * sin(a1)).toFloat())
-    val p2 = Offset(center.x + (guideR * 0.88f * cos(a2)).toFloat(), center.y + (guideR * 0.88f * sin(a2)).toFloat())
-    val p3 = Offset(center.x + (guideR * 0.78f * cos(a3)).toFloat(), center.y + (guideR * 0.78f * sin(a3)).toFloat())
+                    // Soft cached halo
+                    drawCircle(brush = ambientBrush, radius = r * 1.04f, center = center)
 
-    drawGlossyOrb(p1, r * 0.34f, primary, secondary)
-    drawGlossyOrb(p2, r * 0.25f, secondary, primary)
-    drawCircle(Color.White.copy(alpha = 0.92f), radius = r * 0.16f, center = p3)
-}
+                    when (v) {
+                        0 -> {
+                            // Solar Orbit: cached glossy planet + rotating orbital satellite
+                            val orbitR = r * 0.80f
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.30f + 0.22f * emphasis),
+                                radius = orbitR,
+                                center = center,
+                                style = thinStroke
+                            )
+                            drawCircle(brush = coreBrush, radius = coreOrbR, center = center)
+                            rotate(degrees = dynamicAngle, pivot = center) {
+                                val sat = Offset(cx + orbitR, cy)
+                                drawCircle(primaryColor.copy(alpha = 0.42f), radius = r * 0.21f, center = sat)
+                                drawCircle(Color.White.copy(alpha = 0.96f), radius = r * 0.125f, center = sat)
+                            }
+                        }
 
-private fun DrawScope.drawLunarCrescent(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float
-) {
-    val outerR = r * 0.78f
-    drawCircle(
-        brush = Brush.linearGradient(
-            colors = listOf(primary.copy(alpha = 0.95f), secondary.copy(alpha = 0.80f))
-        ),
-        radius = outerR,
-        center = center
-    )
+                        1 -> {
+                            // Twin Eclipse: dual intersecting spheres rotating cleanly as a rigid pair
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.26f + 0.20f * emphasis),
+                                radius = r * 0.84f,
+                                center = center,
+                                style = thinStroke
+                            )
+                            rotate(degrees = dynamicAngle, pivot = center) {
+                                drawCircle(
+                                    brush = secondaryOrbBrush,
+                                    radius = r * 0.50f,
+                                    center = Offset(cx - r * 0.22f, cy)
+                                )
+                                drawCircle(
+                                    brush = coreBrush,
+                                    radius = r * 0.48f,
+                                    center = Offset(cx + r * 0.20f, cy)
+                                )
+                            }
+                        }
 
-    val rad = (angleDeg * 0.5f) * PI / 180.0
-    val shadowOffset = Offset(
-        x = center.x + (r * 0.28f * cos(rad)).toFloat(),
-        y = center.y + (r * 0.28f * sin(rad)).toFloat()
-    )
-    drawCircle(
-        color = Color(0xFF0A0B0F).copy(alpha = 0.84f),
-        radius = outerR * 0.72f,
-        center = shadowOffset
-    )
-    drawCircle(
-        color = Color.White.copy(alpha = 0.34f),
-        radius = outerR,
-        center = center,
-        style = Stroke(width = (r * 0.06f).coerceAtLeast(1.5f))
-    )
-}
+                        2 -> {
+                            // Concentric Ripple: crisp core + twin harmonic sonar rings
+                            drawCircle(
+                                color = primaryColor.copy(alpha = 0.48f + 0.22f * emphasis),
+                                radius = r * 0.64f,
+                                center = center,
+                                style = thinStroke
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.26f + 0.20f * emphasis),
+                                radius = r * 0.86f,
+                                center = center,
+                                style = thinStroke
+                            )
+                            drawCircle(brush = coreBrush, radius = coreOrbR, center = center)
+                            rotate(degrees = dynamicAngle, pivot = center) {
+                                drawCircle(Color.White.copy(alpha = 0.90f), radius = r * 0.095f, center = Offset(cx + r * 0.64f, cy))
+                            }
+                        }
 
-private fun DrawScope.drawDotMatrixOrb(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float,
-    pulse: Float
-) {
-    drawCircle(
-        color = Color(0xFF12141B).copy(alpha = 0.72f),
-        radius = r * 0.82f,
-        center = center
-    )
-    drawCircle(
-        brush = Brush.sweepGradient(
-            colors = listOf(
-                primary.copy(alpha = 0.88f),
-                secondary.copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.70f),
-                primary.copy(alpha = 0.88f)
-            ),
-            center = center
-        ),
-        radius = r * 0.82f,
-        center = center,
-        style = Stroke(width = (r * 0.07f).coerceAtLeast(1.6f))
-    )
+                        3 -> {
+                            // Saturn Halo: glossy orb + gently tilting equatorial ring
+                            drawCircle(brush = coreBrush, radius = coreOrbR, center = center)
+                            rotate(degrees = -24f + (dynamicAngle * 0.25f), pivot = center) {
+                                drawOval(
+                                    brush = saturnRingBrush,
+                                    topLeft = Offset(cx - r * 0.90f, cy - r * 0.30f),
+                                    size = Size(r * 1.80f, r * 0.60f),
+                                    style = saturnStroke
+                                )
+                            }
+                        }
 
-    val dotDist = r * (0.34f + 0.04f * pulse)
-    val dotR = r * 0.145f
-    rotate(degrees = angleDeg * 0.65f, pivot = center) {
-        drawCircle(primary, radius = dotR, center = Offset(center.x, center.y - dotDist))
-        drawCircle(Color.White.copy(alpha = 0.92f), radius = dotR * 0.85f, center = Offset(center.x + dotDist, center.y))
-        drawCircle(secondary, radius = dotR, center = Offset(center.x, center.y + dotDist))
-        drawCircle(Color.White.copy(alpha = 0.92f), radius = dotR * 0.85f, center = Offset(center.x - dotDist, center.y))
-    }
-    drawCircle(Color.White.copy(alpha = 0.95f), radius = r * 0.11f, center = center)
-}
+                        4 -> {
+                            // Constellation Trio: 3 luminous pearls revolving cleanly on guide ring
+                            val guideR = r * 0.56f
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.20f + 0.18f * emphasis),
+                                radius = guideR,
+                                center = center,
+                                style = thinStroke
+                            )
+                            rotate(degrees = dynamicAngle, pivot = center) {
+                                drawCircle(primaryColor, radius = r * 0.30f, center = Offset(cx + guideR, cy))
+                                drawCircle(Color.White.copy(alpha = 0.45f), radius = r * 0.11f, center = Offset(cx + guideR - r * 0.08f, cy - r * 0.08f))
+                                drawCircle(secondaryColor, radius = r * 0.23f, center = Offset(cx - guideR * 0.50f, cy + guideR * 0.82f))
+                                drawCircle(Color.White.copy(alpha = 0.92f), radius = r * 0.15f, center = Offset(cx - guideR * 0.48f, cy - guideR * 0.78f))
+                            }
+                        }
 
-private fun DrawScope.drawPrismGlassBead(
-    center: Offset,
-    r: Float,
-    primary: Color,
-    secondary: Color,
-    angleDeg: Float,
-    emphasis: Float
-) {
-    val beadR = r * (0.76f + 0.04f * emphasis)
-    drawGlossyOrb(center, beadR, primary, secondary)
+                        5 -> {
+                            // Lunar Crescent: radiant full sphere eclipsed cleanly by shadow disc
+                            drawCircle(brush = coreBrush, radius = coreOrbR, center = center)
+                            rotate(degrees = dynamicAngle * 0.5f, pivot = center) {
+                                drawCircle(
+                                    color = EclipseShadowDark.copy(alpha = 0.84f),
+                                    radius = coreOrbR * 0.72f,
+                                    center = Offset(cx + r * 0.28f, cy)
+                                )
+                            }
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.34f + 0.20f * emphasis),
+                                radius = coreOrbR,
+                                center = center,
+                                style = thinStroke
+                            )
+                        }
 
-    // Delicate inner glass specular ring
-    drawCircle(
-        brush = Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.68f), Color.Transparent),
-            start = Offset(center.x - beadR, center.y - beadR),
-            end = Offset(center.x + beadR, center.y + beadR)
-        ),
-        radius = beadR,
-        center = center,
-        style = Stroke(width = (r * 0.07f).coerceAtLeast(1.7f))
-    )
+                        6 -> {
+                            // Dot Matrix Orb (Nothing-OS aesthetic): cached sweep rim + 4 rotating beads
+                            drawCircle(color = MonoBadgeFill.copy(alpha = 0.78f), radius = coreOrbR, center = center)
+                            drawCircle(brush = sweepRingBrush, radius = coreOrbR, center = center, style = matrixStroke)
+                            val dotDist = r * 0.36f
+                            val dotR = r * 0.14f
+                            rotate(degrees = dynamicAngle * 0.7f, pivot = center) {
+                                drawCircle(primaryColor, radius = dotR, center = Offset(cx, cy - dotDist))
+                                drawCircle(Color.White.copy(alpha = 0.92f), radius = dotR * 0.85f, center = Offset(cx + dotDist, cy))
+                                drawCircle(secondaryColor, radius = dotR, center = Offset(cx, cy + dotDist))
+                                drawCircle(Color.White.copy(alpha = 0.92f), radius = dotR * 0.85f, center = Offset(cx - dotDist, cy))
+                            }
+                            drawCircle(Color.White.copy(alpha = 0.95f), radius = r * 0.11f, center = center)
+                        }
 
-    // Orbiting luminous micro-spark on the glass rim
-    val rad = angleDeg * PI / 180.0
-    val spark = Offset(
-        x = center.x + (beadR * cos(rad)).toFloat(),
-        y = center.y + (beadR * sin(rad)).toFloat()
-    )
-    drawCircle(Color.White, radius = r * 0.11f, center = spark)
-}
-
-private fun DrawScope.drawGlossyOrb(
-    center: Offset,
-    radius: Float,
-    primary: Color,
-    secondary: Color
-) {
-    val highlightOffset = Offset(center.x - radius * 0.32f, center.y - radius * 0.32f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.92f),
-                0.28f to primary,
-                0.86f to secondary,
-                1.0f to secondary.copy(alpha = 0.72f)
-            ),
-            center = highlightOffset,
-            radius = radius * 1.48f
-        ),
-        radius = radius,
-        center = center
+                        else -> {
+                            // Prism Glass Bead: glossy sphere + cached glass specular rim + orbiting spark
+                            drawCircle(brush = coreBrush, radius = coreOrbR, center = center)
+                            drawCircle(brush = glassRimBrush, radius = coreOrbR, center = center, style = matrixStroke)
+                            rotate(degrees = dynamicAngle, pivot = center) {
+                                drawCircle(Color.White, radius = r * 0.115f, center = Offset(cx + coreOrbR, cy))
+                            }
+                        }
+                    }
+                }
+            }
     )
 }
 
@@ -480,34 +365,33 @@ private fun LineVectorIcon(
         contentAlignment = Alignment.Center
     ) {
         if (glyphKey.isNotEmpty()) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                if (emphasis > 0.02f) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentColor.copy(alpha = 0.28f * emphasis), Color.Transparent)
-                        ),
-                        radius = this.size.minDimension * 0.56f
-                    )
-                }
-                MinimalVectorIcons.drawGlyph(
-                    scope = this,
-                    key = glyphKey,
-                    color = PureIconWhite,
-                    strokeWidthFraction = 0.072f
-                )
-            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val glowBrush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.30f), Color.Transparent)
+                        )
+                        onDrawBehind {
+                            if (emphasis > 0.02f) {
+                                drawCircle(
+                                    brush = glowBrush,
+                                    alpha = emphasis,
+                                    radius = this.size.minDimension * 0.56f
+                                )
+                            }
+                            MinimalVectorIcons.drawGlyph(
+                                scope = this,
+                                key = glyphKey,
+                                color = PureIconWhite,
+                                strokeWidthFraction = 0.072f
+                            )
+                        }
+                    }
+            )
         } else {
-            // 100% cohesive thin-stroke geometric initial badge matching vector stroke weight
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val strokePx = (this.size.minDimension * 0.064f).coerceAtLeast(2.0f)
-                if (emphasis > 0.02f) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accentColor.copy(alpha = 0.24f * emphasis), Color.Transparent)
-                        ),
-                        radius = this.size.minDimension * 0.52f
-                    )
-                }
                 drawCircle(
                     color = PureIconWhite.copy(alpha = 0.80f),
                     radius = this.size.minDimension * 0.39f,
@@ -539,11 +423,11 @@ private fun DarkGlassCapsuleIcon(
 ) {
     val capsuleShape = RoundedCornerShape(percent = 30)
     val innerIconShape = RoundedCornerShape(percent = 22)
-    val borderBrush = remember(accentColor, emphasis) {
+    val borderBrush = remember(accentColor) {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.34f + 0.18f * emphasis),
-                accentColor.copy(alpha = 0.28f + 0.24f * emphasis),
+                Color.White.copy(alpha = 0.36f),
+                accentColor.copy(alpha = 0.32f),
                 Color.White.copy(alpha = 0.08f)
             )
         )
@@ -563,7 +447,11 @@ private fun DarkGlassCapsuleIcon(
             .clip(capsuleShape)
             .background(CapsuleFillDark.copy(alpha = 0.90f))
             .background(glassBgBrush)
-            .border(width = size * 0.026f, brush = borderBrush, shape = capsuleShape),
+            .border(
+                width = size * (0.026f + 0.01f * emphasis),
+                brush = borderBrush,
+                shape = capsuleShape
+            ),
         contentAlignment = Alignment.Center
     ) {
         val bmp = app.iconBitmap
@@ -599,10 +487,10 @@ private fun MonoBadgeIcon(
     emphasis: Float,
     modifier: Modifier = Modifier
 ) {
-    val borderBrush = remember(emphasis) {
+    val borderBrush = remember {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.32f + 0.24f * emphasis),
+                Color.White.copy(alpha = 0.34f),
                 Color.White.copy(alpha = 0.10f)
             )
         )
@@ -613,7 +501,7 @@ private fun MonoBadgeIcon(
             .size(size)
             .clip(CircleShape)
             .background(MonoBadgeFill.copy(alpha = 0.78f))
-            .border(width = size * 0.024f, brush = borderBrush, shape = CircleShape),
+            .border(width = size * (0.024f + 0.01f * emphasis), brush = borderBrush, shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         val monoBmp = app.monochromeBitmap

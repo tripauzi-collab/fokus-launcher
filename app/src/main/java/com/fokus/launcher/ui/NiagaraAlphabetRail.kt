@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +63,7 @@ fun NiagaraAlphabetRail(
     letters: List<Char>,
     fontPreset: FontPreset,
     showLetters: Boolean,
+    hideStatusBar: Boolean = true,
     onScrubLetter: (Char) -> Unit,
     onScrubActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -84,10 +88,16 @@ fun NiagaraAlphabetRail(
         label = "rail_visibility"
     )
 
+    val topSafeModifier = if (hideStatusBar) {
+        Modifier.windowInsetsPadding(WindowInsets.displayCutout)
+    } else {
+        Modifier.statusBarsPadding()
+    }
+
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .statusBarsPadding()
+            .then(topSafeModifier)
             .navigationBarsPadding()
             .padding(bottom = 26.dp),
         contentAlignment = Alignment.BottomEnd

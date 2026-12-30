@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -475,6 +476,7 @@ class MainActivity : ComponentActivity() {
                                 letters = availableLetters,
                                 fontPreset = settings.fontPreset,
                                 showLetters = currentScreen == LauncherScreen.DRAWER,
+                                hideStatusBar = settings.hideStatusBar,
                                 onScrubLetter = { letter ->
                                     drawerAutoFocusSearch = false
                                     scrubLetter = letter
@@ -528,6 +530,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var lastAppliedHideStatusBar: Boolean? = null
+    private var lastAppliedDarkIcons: Boolean? = null
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
@@ -536,15 +541,30 @@ class MainActivity : ComponentActivity() {
             val darkIcons = currentScreen == LauncherScreen.HOME &&
                 s.useBuiltInWallpaper &&
                 s.template == LauncherTemplate.NORDIC_FOG
-            applySystemBarAppearance(shouldHide, darkIcons, window.decorView)
+            val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
+            val statusBarCurrentlyVisible =
+                rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
+            if (shouldHide && statusBarCurrentlyVisible) {
+                applySystemBarAppearance(shouldHide, darkIcons, window.decorView, force = true)
+            }
         }
     }
 
     private fun applySystemBarAppearance(
         hideStatusBar: Boolean,
         darkStatusIcons: Boolean,
-        anchorView: android.view.View
+        anchorView: android.view.View,
+        force: Boolean = false
     ) {
+        if (!force &&
+            lastAppliedHideStatusBar == hideStatusBar &&
+            lastAppliedDarkIcons == darkStatusIcons
+        ) {
+            return
+        }
+        lastAppliedHideStatusBar = hideStatusBar
+        lastAppliedDarkIcons = darkStatusIcons
+
         val controller = WindowCompat.getInsetsController(window, anchorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -592,6 +612,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isActivityResumed = false
+        isScrubbingRail = false
 
         if (isTimeReceiverRegistered) {
             runCatching { unregisterReceiver(timeReceiver) }
