@@ -21,23 +21,35 @@ enum class LauncherTemplate(
     ),
     NORDIC_FOG(
         label = "Nordic Fog",
-        subtitle = "Hutan kabut monokrom, jam hitam raksasa, kontrol musik & baterai"
+        subtitle = "Hutan kabut monokrom, jam hitam raksasa & kontrol musik super clean"
     ),
     OBSIDIAN_PEAK(
         label = "Obsidian Peak",
         subtitle = "Puncak gunung obsidian gelap, jam Swiss kontras tebal-tipis, list fokus"
-    ),
-    STUDIO_POSTER(
-        label = "Studio Poster",
-        subtitle = "Dinding beton minimalis, angka tanggal outline raksasa + jam bold, dock bawah"
     )
 }
 
 enum class IconStyle(val label: String, val subtitle: String) {
-    CLEAN_WHITE("Clean Putih", "Buang kotak background & ekstrak simbol putih bersih"),
-    OUTLINE("Outline Minimalis", "Garis tepi tipis putih mengikuti bentuk asli logo"),
-    MONOGRAM("Monogram Clean", "Lingkaran tipis minimalis + huruf inisial super rapi"),
-    ORIGINAL("Asli Berwarna", "Ikon warna asli bawaan aplikasi")
+    ORBIT_DOTS(
+        label = "Orbit Bulat • Animasi",
+        subtitle = "Bola & cincin orbit minimalis dengan warna khas tiap app + animasi halus"
+    ),
+    LINE_VECTOR(
+        label = "Garis Minimalis • Vector",
+        subtitle = "Ikon garis tipis vector murni super tajam — rapi & bebas bentuk pecah"
+    ),
+    GLASS_CAPSULE(
+        label = "Kapsul Kaca • Dark Glass",
+        subtitle = "Logo asli dikemas rapi dalam kapsul kaca gelap seragam + aura warna"
+    ),
+    MONO_BADGE(
+        label = "Monokrom Bersih",
+        subtitle = "Lencana lingkaran gelap minimalis dengan simbol putih murni seragam"
+    ),
+    ORIGINAL(
+        label = "Asli Rapi",
+        subtitle = "Ikon warna asli dipotong seragam dalam bingkai squircle halus"
+    )
 }
 
 enum class FontPreset(val label: String, val vibe: String) {
@@ -82,12 +94,14 @@ enum class GestureAction(val label: String) {
 
 data class LauncherSettings(
     val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
-    val iconStyle: IconStyle = IconStyle.CLEAN_WHITE,
+    val iconStyle: IconStyle = IconStyle.ORBIT_DOTS,
+    val animateIcons: Boolean = true,
     val fontPreset: FontPreset = FontPreset.SORA,
     val fontWeightPreset: FontWeightPreset = FontWeightPreset.BOLD,
     val menuFontSizeSp: Float = 18.0f,
     val iconSizeDp: Float = 44.0f,
     val heroScale: Float = 1.12f,
+    val hideStatusBar: Boolean = true,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val userName: String = "FOKUS",
@@ -129,18 +143,26 @@ class LauncherPreferences(context: Context) {
         val savedTemplateRaw = prefs.getString(KEY_TEMPLATE, null)
         val template = enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
 
-        val legacyMono = prefs.getBoolean(KEY_MONO_ICONS, true)
-        val defaultIconStyle = if (legacyMono) IconStyle.CLEAN_WHITE else IconStyle.ORIGINAL
-        val iconStyle = enumValueOrDefault(prefs.getString(KEY_ICON_STYLE, null), defaultIconStyle)
+        // One-time upgrade to the new Orbit Bulat animated icon engine for v2.5.0
+        var iconStyle = enumValueOrDefault(prefs.getString(KEY_ICON_STYLE, null), IconStyle.ORBIT_DOTS)
+        if (!prefs.getBoolean(KEY_MIGRATED_V25_ICONS, false)) {
+            iconStyle = IconStyle.ORBIT_DOTS
+            prefs.edit()
+                .putString(KEY_ICON_STYLE, iconStyle.name)
+                .putBoolean(KEY_MIGRATED_V25_ICONS, true)
+                .apply()
+        }
 
         return LauncherSettings(
             template = template,
             iconStyle = iconStyle,
+            animateIcons = prefs.getBoolean(KEY_ANIMATE_ICONS, true),
             fontPreset = enumValueOrDefault(prefs.getString(KEY_FONT_PRESET, null), FontPreset.SORA),
             fontWeightPreset = enumValueOrDefault(prefs.getString(KEY_FONT_WEIGHT, null), FontWeightPreset.BOLD),
             menuFontSizeSp = prefs.getFloat(KEY_MENU_FONT_SP, 18.0f).coerceIn(12f, 30f),
             iconSizeDp = prefs.getFloat(KEY_ICON_SIZE_DP, 44.0f).coerceIn(24f, 58f),
             heroScale = prefs.getFloat(KEY_HERO_SCALE, 1.12f).coerceIn(0.75f, 1.50f),
+            hideStatusBar = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true),
             favoritePackages = favs,
             hiddenPackages = hidden,
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -164,11 +186,13 @@ class LauncherPreferences(context: Context) {
         prefs.edit()
             .putString(KEY_TEMPLATE, next.template.name)
             .putString(KEY_ICON_STYLE, next.iconStyle.name)
+            .putBoolean(KEY_ANIMATE_ICONS, next.animateIcons)
             .putString(KEY_FONT_PRESET, next.fontPreset.name)
             .putString(KEY_FONT_WEIGHT, next.fontWeightPreset.name)
             .putFloat(KEY_MENU_FONT_SP, next.menuFontSizeSp)
             .putFloat(KEY_ICON_SIZE_DP, next.iconSizeDp)
             .putFloat(KEY_HERO_SCALE, next.heroScale)
+            .putBoolean(KEY_HIDE_STATUS_BAR, next.hideStatusBar)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_USER_NAME, next.userName)
@@ -220,14 +244,6 @@ class LauncherPreferences(context: Context) {
                 showAppIcons = true,
                 wallpaperDimAlpha = 0.0f
             )
-            LauncherTemplate.STUDIO_POSTER -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.AMBER,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
         }
     }
 
@@ -247,11 +263,13 @@ class LauncherPreferences(context: Context) {
     }
 
     fun setIconStyle(style: IconStyle) = update { it.copy(iconStyle = style) }
+    fun setAnimateIcons(animate: Boolean) = update { it.copy(animateIcons = animate) }
     fun setFontPreset(preset: FontPreset) = update { it.copy(fontPreset = preset) }
     fun setFontWeightPreset(preset: FontWeightPreset) = update { it.copy(fontWeightPreset = preset) }
     fun setMenuFontSizeSp(sp: Float) = update { it.copy(menuFontSizeSp = sp.coerceIn(12f, 30f)) }
     fun setIconSizeDp(dp: Float) = update { it.copy(iconSizeDp = dp.coerceIn(24f, 58f)) }
     fun setHeroScale(scale: Float) = update { it.copy(heroScale = scale.coerceIn(0.75f, 1.50f)) }
+    fun setHideStatusBar(hide: Boolean) = update { it.copy(hideStatusBar = hide) }
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
     fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
@@ -273,17 +291,18 @@ class LauncherPreferences(context: Context) {
     companion object {
         private const val KEY_TEMPLATE = "launcher_template"
         private const val KEY_ICON_STYLE = "icon_style"
+        private const val KEY_ANIMATE_ICONS = "animate_icons"
         private const val KEY_FONT_PRESET = "font_preset"
         private const val KEY_FONT_WEIGHT = "font_weight"
         private const val KEY_MENU_FONT_SP = "menu_font_sp"
         private const val KEY_ICON_SIZE_DP = "icon_size_dp"
         private const val KEY_HERO_SCALE = "hero_scale"
+        private const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_LOCATION_TAG = "location_tag"
         private const val KEY_BUILTIN_WALLPAPER = "builtin_wallpaper"
-        private const val KEY_MONO_ICONS = "monochrome_icons"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_ACCENT = "accent_preset"
         private const val KEY_SHOW_ICONS = "show_icons"
@@ -294,5 +313,6 @@ class LauncherPreferences(context: Context) {
         private const val KEY_DOUBLE_TAP = "double_tap"
         private const val KEY_WIDGET_ID = "pinned_widget_id"
         private const val KEY_MIGRATED_V21_LOCK = "migrated_v21_lock"
+        private const val KEY_MIGRATED_V25_ICONS = "migrated_v25_icons"
     }
 }

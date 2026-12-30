@@ -8,7 +8,13 @@ data class AppInfo(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val iconBitmap: ImageBitmap? = null
+    val category: Int = -1,
+    val accentColorArgb: Int = 0xFFE2E8F0.toInt(),
+    val secondaryColorArgb: Int = 0xFF94A3B8.toInt(),
+    val glyphKey: String = "",
+    val orbVariant: Int = 0,
+    val iconBitmap: ImageBitmap? = null,
+    val monochromeBitmap: ImageBitmap? = null
 ) {
     val id: String = "$packageName/$activityName"
 

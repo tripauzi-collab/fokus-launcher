@@ -1,12 +1,20 @@
 package com.fokus.launcher.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -46,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
+import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlin.math.abs
@@ -108,6 +118,27 @@ fun AppDrawerScreen(
     val focusRequester = remember { FocusRequester() }
     val activeFont = remember(settings.fontPreset) { resolveFontFamily(settings.fontPreset) }
 
+    // Shared draw-phase orbital clock — ONLY active while App Drawer is open (0% Home standby CPU!)
+    val orbitPhaseProvider: (() -> Float)? = if (
+        settings.animateIcons &&
+        settings.showAppIcons &&
+        settings.iconStyle == IconStyle.ORBIT_DOTS
+    ) {
+        val transition = rememberInfiniteTransition(label = "drawer_orbit")
+        val phaseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbit_phase"
+        )
+        remember(phaseState) { { phaseState.value } }
+    } else {
+        null
+    }
+
     val favoriteSet = remember(settings.favoritePackages) {
         settings.favoritePackages.toHashSet()
     }
@@ -148,11 +179,17 @@ fun AppDrawerScreen(
         }
     }
 
+    val topSafeModifier = if (settings.hideStatusBar) {
+        Modifier.windowInsetsPadding(WindowInsets.displayCutout)
+    } else {
+        Modifier.statusBarsPadding()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
-            .statusBarsPadding()
+            .then(topSafeModifier)
             .navigationBarsPadding()
             .padding(top = 12.dp, bottom = 8.dp)
     ) {
@@ -275,6 +312,9 @@ fun AppDrawerScreen(
                             fontPreset = settings.fontPreset,
                             fontWeightPreset = settings.fontWeightPreset,
                             fontSizeSp = settings.menuFontSizeSp,
+                            animateIcons = settings.animateIcons,
+                            orbitPhaseProvider = orbitPhaseProvider,
+                            externalEmphasis = sectionEmphasis,
                             onClick = {
                                 onLaunchApp(app)
                                 onClose()

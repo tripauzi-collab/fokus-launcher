@@ -4,6 +4,11 @@ import android.appwidget.AppWidgetManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -101,11 +106,13 @@ fun SettingsScreen(
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
+    onAnimateIconsChange: (Boolean) -> Unit,
     onFontPresetChange: (FontPreset) -> Unit,
     onFontWeightChange: (FontWeightPreset) -> Unit,
     onMenuFontSizeChange: (Float) -> Unit,
     onIconSizeChange: (Float) -> Unit,
     onHeroScaleChange: (Float) -> Unit,
+    onHideStatusBarChange: (Boolean) -> Unit,
     onUserNameChange: (String) -> Unit,
     onLocationTagChange: (String) -> Unit,
     onUseBuiltInWallpaperChange: (Boolean) -> Unit,
@@ -216,7 +223,9 @@ fun SettingsScreen(
                     settings = settings,
                     sampleApps = sampleApps,
                     onIconStyleChange = onIconStyleChange,
+                    onAnimateIconsChange = onAnimateIconsChange,
                     onIconSizeChange = onIconSizeChange,
+                    onHideStatusBarChange = onHideStatusBarChange,
                     onShowIconsChange = onShowIconsChange,
                     onUse24HourChange = onUse24HourChange,
                     onThemeModeChange = onThemeModeChange,
@@ -359,7 +368,7 @@ private fun SettingsHubPage(
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_template,
                 title = "Template & Wallpaper",
-                subtitle = "${settings.template.label} • 5 desain editorial + personalisasi nama",
+                subtitle = "${settings.template.label} • 4 desain editorial + personalisasi nama",
                 onClick = { onOpenPage(SettingsPage.TEMPLATES) }
             )
         }
@@ -446,7 +455,7 @@ private fun TemplatesSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
-        item { SectionLabel("PILIH TEMPLATE (5 DESAIN)") }
+        item { SectionLabel("PILIH TEMPLATE (4 DESAIN)") }
 
         items(LauncherTemplate.entries.size) { index ->
             val template = LauncherTemplate.entries[index]
@@ -561,43 +570,31 @@ private fun TypographySubPage(
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
-                    val demoNames = if (previewApps.isNotEmpty()) {
-                        previewApps.map { it.label to it.iconBitmap }
+                    val demoApps = if (previewApps.isNotEmpty()) {
+                        previewApps
                     } else {
-                        listOf("WhatsApp" to null, "YouTube" to null)
+                        listOf(
+                            AppInfo("WhatsApp", "com.whatsapp", "Main", accentColorArgb = 0xFF34D399.toInt(), secondaryColorArgb = 0xFF10B981.toInt(), glyphKey = "whatsapp", orbVariant = 0),
+                            AppInfo("YouTube", "com.google.android.youtube", "Main", accentColorArgb = 0xFFEF4444.toInt(), secondaryColorArgb = 0xFFF97316.toInt(), glyphKey = "youtube", orbVariant = 3)
+                        )
                     }
 
-                    demoNames.forEach { (name, bmp) ->
+                    demoApps.forEach { app ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (settings.showAppIcons) {
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(settings.iconSizeDp.coerceIn(24f, 52f).dp)
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(settings.iconSizeDp.coerceIn(24f, 52f).dp)
-                                            .clip(CircleShape)
-                                            .border(1.5.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = name.first().toString(),
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
+                                FokusAppIcon(
+                                    app = app,
+                                    style = settings.iconStyle,
+                                    size = settings.iconSizeDp.coerceIn(24f, 52f).dp,
+                                    fontFamily = activeFont
+                                )
                                 Spacer(modifier = Modifier.width(16.dp))
                             }
                             Text(
-                                text = name,
+                                text = app.label,
                                 color = Color.White,
                                 fontFamily = activeFont,
                                 fontSize = settings.menuFontSizeSp.sp,
@@ -755,13 +752,48 @@ private fun IconsAppearanceSubPage(
     settings: LauncherSettings,
     sampleApps: List<AppInfo>,
     onIconStyleChange: (IconStyle) -> Unit,
+    onAnimateIconsChange: (Boolean) -> Unit,
     onIconSizeChange: (Float) -> Unit,
+    onHideStatusBarChange: (Boolean) -> Unit,
     onShowIconsChange: (Boolean) -> Unit,
     onUse24HourChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onAccentChange: (AccentPreset) -> Unit
 ) {
-    val previewApps = remember(sampleApps) { sampleApps.take(5) }
+    val activeFont = remember(settings.fontPreset) { resolveFontFamily(settings.fontPreset) }
+
+    // Pick 5 diverse showcase apps (preferring ones with matched vector glyphs for rich preview)
+    val previewApps = remember(sampleApps) {
+        val withGlyph = sampleApps.filter { it.glyphKey.isNotEmpty() }.distinctBy { it.glyphKey }
+        val chosen = (withGlyph + sampleApps).distinctBy { it.id }.take(5)
+        if (chosen.isNotEmpty()) {
+            chosen
+        } else {
+            listOf(
+                AppInfo("WhatsApp", "com.whatsapp", "Main", accentColorArgb = 0xFF34D399.toInt(), secondaryColorArgb = 0xFF10B981.toInt(), glyphKey = "whatsapp", orbVariant = 0),
+                AppInfo("Instagram", "com.instagram.android", "Main", accentColorArgb = 0xFFF43F5E.toInt(), secondaryColorArgb = 0xFFA855F7.toInt(), glyphKey = "instagram", orbVariant = 1),
+                AppInfo("YouTube", "com.google.android.youtube", "Main", accentColorArgb = 0xFFEF4444.toInt(), secondaryColorArgb = 0xFFF97316.toInt(), glyphKey = "youtube", orbVariant = 3),
+                AppInfo("Spotify", "com.spotify.music", "Main", accentColorArgb = 0xFF22C55E.toInt(), secondaryColorArgb = 0xFF14B8A6.toInt(), glyphKey = "spotify", orbVariant = 2),
+                AppInfo("Chrome", "com.android.chrome", "Main", accentColorArgb = 0xFF38BDF8.toInt(), secondaryColorArgb = 0xFF6366F1.toInt(), glyphKey = "chrome", orbVariant = 6)
+            )
+        }
+    }
+
+    val previewTransition = rememberInfiniteTransition(label = "settings_icon_orbit")
+    val orbitPhaseState = previewTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 8_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "settings_orbit_phase"
+    )
+    val liveOrbitProvider: (() -> Float)? = if (settings.animateIcons) {
+        remember(orbitPhaseState) { { orbitPhaseState.value } }
+    } else {
+        null
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -771,43 +803,53 @@ private fun IconsAppearanceSubPage(
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // Live Icon Preview Bar
-        if (previewApps.isNotEmpty()) {
-            item {
-                SectionLabel("PREVIEW IKON AKTIF")
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF09090B),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(18.dp))
+        // Live Interactive Icon Showcase Bar
+        item {
+            SectionLabel("PREVIEW IKON AKTIF (LIVE)")
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF09090C),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         previewApps.forEach { app ->
-                            app.iconBitmap?.let { bmp ->
-                                Image(
-                                    bitmap = bmp,
-                                    contentDescription = app.label,
-                                    modifier = Modifier.size(settings.iconSizeDp.coerceIn(24f, 54f).dp)
-                                )
-                            }
+                            FokusAppIcon(
+                                app = app,
+                                style = settings.iconStyle,
+                                size = settings.iconSizeDp.coerceIn(28f, 52f).dp,
+                                fontFamily = activeFont,
+                                orbitPhaseProvider = liveOrbitProvider
+                            )
                         }
                     }
+                    Text(
+                        text = "${settings.iconStyle.label}  •  ${settings.iconSizeDp.roundToInt()}dp",
+                        color = Color.White.copy(alpha = 0.54f),
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                 }
             }
         }
 
-        item { SectionLabel("GAYA IKON APLIKASI") }
+        item { SectionLabel("GAYA PENGEMASAN IKON (5 PILIHAN)") }
 
         items(IconStyle.entries.size) { idx ->
             val style = IconStyle.entries[idx]
             val selected = settings.iconStyle == style
+            val badgeSample = previewApps[idx % previewApps.size]
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -822,15 +864,23 @@ private fun IconsAppearanceSubPage(
                         shape = RoundedCornerShape(16.dp)
                     )
                     .clickable { onIconStyleChange(style) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                FokusAppIcon(
+                    app = badgeSample,
+                    style = style,
+                    size = 42.dp,
+                    fontFamily = activeFont,
+                    orbitPhaseProvider = if (style == IconStyle.ORBIT_DOTS) liveOrbitProvider else null
+                )
+                Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = style.label,
                         color = MaterialTheme.colorScheme.onBackground,
                         fontFamily = JakartaFontFamily,
-                        fontSize = 15.5.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -838,15 +888,19 @@ private fun IconsAppearanceSubPage(
                         text = style.subtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
-                if (selected) CheckBadge()
+                if (selected) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CheckBadge()
+                }
             }
         }
 
         item {
-            SectionLabel("UKURAN IKON & VISIBILITAS")
+            SectionLabel("UKURAN, ANIMASI & LAYAR BERSIH")
             SettingsCardContainer {
                 SliderWithValue(
                     title = "Ukuran Ikon Aplikasi",
@@ -856,6 +910,20 @@ private fun IconsAppearanceSubPage(
                     onValueChange = onIconSizeChange
                 )
                 Spacer(modifier = Modifier.height(14.dp))
+                ToggleRow(
+                    title = "Animasi Ikon Interaktif",
+                    subtitle = "Animasi orbit halus di App Drawer & efek sentuh membal (0% CPU saat layar standby)",
+                    checked = settings.animateIcons,
+                    onCheckedChange = onAnimateIconsChange
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                ToggleRow(
+                    title = "Sembunyikan Status Bar Atas",
+                    subtitle = "Hilangkan jam, sinyal, baterai & notif di atas agar layar 100% clean (geser dari atas untuk intip)",
+                    checked = settings.hideStatusBar,
+                    onCheckedChange = onHideStatusBarChange
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "Tampilkan Ikon Aplikasi",
                     subtitle = "Matikan untuk tampilan daftar teks murni",
@@ -1431,7 +1499,6 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
     LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
     LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-    LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
 }
 
 @Composable

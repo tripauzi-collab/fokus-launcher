@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -52,8 +53,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.AppRepository
@@ -169,7 +171,7 @@ class MainActivity : ComponentActivity() {
             val isReplacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) ?: false
             if (isReplacing && intent?.action == Intent.ACTION_PACKAGE_REMOVED) return
             if (isActivityResumed) {
-                refreshApps(preferences.settings.value.iconStyle)
+                refreshApps()
             } else {
                 packagesDirty = true
             }
@@ -179,6 +181,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Allow wallpaper to stretch behind the punch-hole camera cleanly when status bar is hidden
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
 
         appRepository = AppRepository(applicationContext)
         preferences = LauncherPreferences(applicationContext)
@@ -203,7 +213,7 @@ class MainActivity : ComponentActivity() {
         }
         registerReceiver(packageReceiver, pkgFilter)
 
-        refreshApps(preferences.settings.value.iconStyle)
+        refreshApps()
         restoreSavedWidget()
         readBatteryCapacity()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
@@ -211,11 +221,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by preferences.settings.collectAsState()
             val view = LocalView.current
-
-            // Reload styled icon bitmaps off-main-thread whenever the user changes IconStyle
-            LaunchedEffect(settings.iconStyle) {
-                refreshApps(settings.iconStyle)
-            }
 
             // Toggle FLAG_SHOW_WALLPAPER ONLY when setting actually changes
             LaunchedEffect(settings.useBuiltInWallpaper) {
@@ -228,15 +233,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Switch status bar icon color ONLY when screen/template changes
+            // Hide or show top system status bar cleanly (never inside SideEffect!)
+            val shouldHideStatusBar = settings.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
             val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
                 settings.useBuiltInWallpaper &&
                 settings.template == LauncherTemplate.NORDIC_FOG
 
-            LaunchedEffect(useDarkStatusBarIcons) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = useDarkStatusBarIcons
-                controller.isAppearanceLightNavigationBars = false
+            LaunchedEffect(shouldHideStatusBar, useDarkStatusBarIcons) {
+                applySystemBarAppearance(
+                    hideStatusBar = shouldHideStatusBar,
+                    darkStatusIcons = useDarkStatusBarIcons,
+                    anchorView = view
+                )
             }
 
             val visibleApps = remember(allApps, settings.hiddenPackages) {
@@ -302,7 +310,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Smooth spring depth transition for HomeScreen when Drawer/Settings opens
             val isHomeActive = currentScreen == LauncherScreen.HOME
             val homeAlpha by animateFloatAsState(
                 targetValue = if (isHomeActive) 1f else 0.22f,
@@ -326,7 +333,6 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
                             LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-                            LauncherTemplate.STUDIO_POSTER -> R.drawable.bg_mono_arch
                         }
                         Image(
                             painter = painterResource(id = bgRes),
@@ -370,7 +376,6 @@ class MainActivity : ComponentActivity() {
                             }
                         )
 
-                        // Soft spring glide entrance/exit for Vertical App Drawer
                         AnimatedVisibility(
                             visible = currentScreen == LauncherScreen.DRAWER,
                             enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
@@ -408,7 +413,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Settings overlay
                         AnimatedVisibility(
                             visible = currentScreen == LauncherScreen.SETTINGS,
                             enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
@@ -432,11 +436,13 @@ class MainActivity : ComponentActivity() {
                                 downloadProgress = downloadProgress,
                                 onApplyTemplate = { preferences.applyTemplate(it) },
                                 onIconStyleChange = { preferences.setIconStyle(it) },
+                                onAnimateIconsChange = { preferences.setAnimateIcons(it) },
                                 onFontPresetChange = { preferences.setFontPreset(it) },
                                 onFontWeightChange = { preferences.setFontWeightPreset(it) },
                                 onMenuFontSizeChange = { preferences.setMenuFontSizeSp(it) },
                                 onIconSizeChange = { preferences.setIconSizeDp(it) },
                                 onHeroScaleChange = { preferences.setHeroScale(it) },
+                                onHideStatusBarChange = { preferences.setHideStatusBar(it) },
                                 onUserNameChange = { preferences.setUserName(it) },
                                 onLocationTagChange = { preferences.setLocationTag(it) },
                                 onUseBuiltInWallpaperChange = { preferences.setUseBuiltInWallpaper(it) },
@@ -464,7 +470,6 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Lower-60% Niagara Alphabet Scrubber: 100% hidden on Home, revealed inside App Drawer!
                         if (currentScreen != LauncherScreen.SETTINGS) {
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
@@ -523,6 +528,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            val s = preferences.settings.value
+            val shouldHide = s.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
+            val darkIcons = currentScreen == LauncherScreen.HOME &&
+                s.useBuiltInWallpaper &&
+                s.template == LauncherTemplate.NORDIC_FOG
+            applySystemBarAppearance(shouldHide, darkIcons, window.decorView)
+        }
+    }
+
+    private fun applySystemBarAppearance(
+        hideStatusBar: Boolean,
+        darkStatusIcons: Boolean,
+        anchorView: android.view.View
+    ) {
+        val controller = WindowCompat.getInsetsController(window, anchorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.isAppearanceLightStatusBars = darkStatusIcons
+        controller.isAppearanceLightNavigationBars = false
+        if (hideStatusBar) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
@@ -532,7 +566,7 @@ class MainActivity : ComponentActivity() {
 
         if (packagesDirty) {
             packagesDirty = false
-            refreshApps(preferences.settings.value.iconStyle)
+            refreshApps()
         }
 
         if (!isTimeReceiverRegistered) {
@@ -598,9 +632,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshApps(iconStyle: IconStyle) {
+    private fun refreshApps() {
         lifecycleScope.launch {
-            allApps = appRepository.loadInstalledApps(iconStyle)
+            allApps = appRepository.loadInstalledApps()
         }
     }
 
