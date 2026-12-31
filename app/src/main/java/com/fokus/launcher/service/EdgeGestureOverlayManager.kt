@@ -239,6 +239,38 @@ class EdgeGestureOverlayManager(
         }
     }
 
+    fun refreshLayoutForConfiguration() {
+        runCatching {
+            if (!isAttached) return
+            val ctx = overlayContext ?: return
+            val wm = windowManager ?: return
+            val dm = ctx.resources.displayMetrics
+            val sideHeightPx = (dm.heightPixels * 0.50f).toInt().coerceAtLeast(dp(ctx, 200f))
+            val sideBottomOffsetPx = dp(ctx, 48f)
+            val sideWidthPx = dp(ctx, currentEdgeWidthDp)
+            val bottomWidthPx = (dm.widthPixels * 0.44f).toInt().coerceAtLeast(dp(ctx, 140f))
+            val bottomHeightPx = dp(ctx, 18f)
+
+            listOf(leftStrip, rightStrip).forEach { strip ->
+                val lp = strip?.layoutParams as? WindowManager.LayoutParams ?: return@forEach
+                if (lp.width != sideWidthPx || lp.height != sideHeightPx || lp.y != sideBottomOffsetPx) {
+                    lp.width = sideWidthPx
+                    lp.height = sideHeightPx
+                    lp.y = sideBottomOffsetPx
+                    runCatching { wm.updateViewLayout(strip, lp) }
+                }
+            }
+            bottomStrip?.let { strip ->
+                val lp = strip.layoutParams as? WindowManager.LayoutParams ?: return@let
+                if (lp.width != bottomWidthPx || lp.height != bottomHeightPx) {
+                    lp.width = bottomWidthPx
+                    lp.height = bottomHeightPx
+                    runCatching { wm.updateViewLayout(strip, lp) }
+                }
+            }
+        }
+    }
+
     fun setLauncherEdgeSuppression(
         suppressLeft: Boolean,
         suppressRight: Boolean,

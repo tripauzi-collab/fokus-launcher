@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -262,10 +264,45 @@ fun AppDrawerScreen(
         Modifier.navigationBarsPadding()
     }
 
+    val backSwipeThresholdPx = remember(density) { with(density) { 58.dp.toPx() } }
+    val searchZoneGuardPx = remember(density) { with(density) { 92.dp.toPx() } }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+            .pointerInput(backSwipeThresholdPx, searchZoneGuardPx, onClose) {
+                var totalX = 0f
+                var validStart = false
+                var fired = false
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        totalX = 0f
+                        fired = false
+                        validStart = startOffset.y > searchZoneGuardPx
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        if (validStart && !fired) {
+                            totalX += dragAmount
+                            if (abs(totalX) > backSwipeThresholdPx) {
+                                fired = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClose()
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        totalX = 0f
+                        validStart = false
+                        fired = false
+                    },
+                    onDragCancel = {
+                        totalX = 0f
+                        validStart = false
+                        fired = false
+                    }
+                )
+            }
             .then(topSafeModifier)
             .then(bottomSafeModifier)
             .padding(top = 12.dp, bottom = 8.dp)

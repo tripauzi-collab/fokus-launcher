@@ -17,7 +17,7 @@ enum class LauncherTemplate(
 ) {
     COASTLINE_NOIR(
         label = "Coastline Noir",
-        subtitle = "Widget vertikal IT'S <HARI> besar, pantai gelap, daftar ikon clean"
+        subtitle = "Widget vertikal IT'S <HARI> besar, pantai gelap, pintasan super clean"
     ),
     CRIMSON_CARBON(
         label = "Crimson Carbon",
@@ -39,10 +39,41 @@ enum class LauncherTemplate(
         label = "Chrono Noir",
         subtitle = "Brushed titanium AMOLED pekat, dial kronograf Bauhaus presisi & indikator baterai"
     ),
-    FOCUS_STUDIO(
-        label = "Focus Studio",
-        subtitle = "Template khusus Pomodoro interaktif dengan cincin timer, target fokus & kontrol langsung"
+    POMODORO_PORTRAIT(
+        label = "Zenith Pomodoro",
+        subtitle = "Pomodoro Portrait super bersih — angka tumpuk monumental tanpa aplikasi & bebas distraksi"
+    ),
+    POMODORO_LANDSCAPE(
+        label = "StandBy Pomodoro",
+        subtitle = "Pomodoro Landscape otomatis mode meja — kartu flip lebar tanpa aplikasi"
+    );
+
+    val isPomodoro: Boolean
+        get() = this == POMODORO_PORTRAIT || this == POMODORO_LANDSCAPE
+
+    val isLandscape: Boolean
+        get() = this == POMODORO_LANDSCAPE
+}
+
+enum class HomeFavoritesStyle(val label: String, val subtitle: String) {
+    DOTS(
+        label = "Titik Minimalis",
+        subtitle = "Titik-titik presisi super clean — ketuk titik untuk langsung buka aplikasi favorit"
+    ),
+    HIDDEN(
+        label = "Sembunyikan",
+        subtitle = "Layar utama 100% bersih tanpa titik maupun ikon aplikasi"
+    ),
+    CLASSIC(
+        label = "Klasik (Daftar / Ikon)",
+        subtitle = "Tampilkan ikon atau daftar teks aplikasi favorit seperti versi sebelumnya"
     )
+}
+
+enum class PomodoroPhase(val label: String) {
+    FOCUS("FOKUS"),
+    SHORT_BREAK("ISTIRAHAT"),
+    LONG_BREAK("ISTIRAHAT PANJANG")
 }
 
 enum class IconStyle(val label: String, val subtitle: String) {
@@ -104,7 +135,8 @@ enum class GestureAction(val label: String) {
     OPEN_DRAWER("Buka App Drawer"),
     OPEN_SEARCH("Buka Fokus Spotlight"),
     QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
-    OPEN_FOCUS_HUB("Buka Template Pomodoro (Focus Studio)"),
+    OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Zenith)"),
+    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (StandBy)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
     OPEN_CAMERA("Buka Kamera"),
@@ -122,6 +154,7 @@ data class FocusTask(
 @Immutable
 data class LauncherSettings(
     val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
+    val homeFavoritesStyle: HomeFavoritesStyle = HomeFavoritesStyle.DOTS,
     val iconStyle: IconStyle = IconStyle.ORBIT_DOTS,
     val animateIcons: Boolean = true,
     val fontPreset: FontPreset = FontPreset.SORA,
@@ -150,6 +183,15 @@ data class LauncherSettings(
     val focusTimerPausedRemainingMs: Long = 0L,
     val focusTimerTotalMinutes: Int = 25,
     val focusTimerIsBreak: Boolean = false,
+    val focusTimerPhase: PomodoroPhase = PomodoroPhase.FOCUS,
+    val pomodoroFocusMinutes: Int = 25,
+    val pomodoroShortBreakMinutes: Int = 5,
+    val pomodoroLongBreakMinutes: Int = 15,
+    val pomodoroDailyGoal: Int = 4,
+    val pomodoroAutoStartBreak: Boolean = false,
+    val pomodoroKeepScreenOn: Boolean = false,
+    val pomodoroVibrateOnFinish: Boolean = true,
+    val pomodoroFocusLabel: String = "",
     val focusSessionsDate: String = "",
     val focusSessionsCount: Int = 0,
     val userName: String = "FOKUS",
@@ -190,12 +232,13 @@ class LauncherPreferences(context: Context) {
                 .apply()
         }
 
-        // Smoothly migrate removed templates into the new v3.2.0 flagship templates
+        // Smoothly migrate removed templates into current flagship templates
         val savedTemplateRaw = prefs.getString(KEY_TEMPLATE, null)
         val template = when (savedTemplateRaw) {
             "OBSIDIAN_PEAK" -> LauncherTemplate.NOIR_SIGNAL
             "KYOTO_MONOLITH", "CUPERTINO_GLASS" -> LauncherTemplate.KYOTO_PAPER
             "ECLIPSE_HORIZON", "TITANIUM_DECK" -> LauncherTemplate.CHRONO_NOIR
+            "FOCUS_STUDIO" -> LauncherTemplate.POMODORO_PORTRAIT
             else -> enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
         }
 
@@ -209,8 +252,18 @@ class LauncherPreferences(context: Context) {
                 .apply()
         }
 
+        val savedIsBreak = prefs.getBoolean(KEY_FOCUS_TIMER_IS_BREAK, false)
+        val savedPhase = enumValueOrDefault(
+            prefs.getString(KEY_FOCUS_TIMER_PHASE, null),
+            if (savedIsBreak) PomodoroPhase.SHORT_BREAK else PomodoroPhase.FOCUS
+        )
+
         return LauncherSettings(
             template = template,
+            homeFavoritesStyle = enumValueOrDefault(
+                prefs.getString(KEY_HOME_FAV_STYLE, null),
+                HomeFavoritesStyle.DOTS
+            ),
             iconStyle = iconStyle,
             animateIcons = prefs.getBoolean(KEY_ANIMATE_ICONS, true),
             fontPreset = enumValueOrDefault(prefs.getString(KEY_FONT_PRESET, null), FontPreset.SORA),
@@ -238,7 +291,16 @@ class LauncherPreferences(context: Context) {
             focusTimerEndMillis = prefs.getLong(KEY_FOCUS_TIMER_END, 0L),
             focusTimerPausedRemainingMs = prefs.getLong(KEY_FOCUS_TIMER_PAUSED_MS, 0L).coerceAtLeast(0L),
             focusTimerTotalMinutes = prefs.getInt(KEY_FOCUS_TIMER_MINS, 25).coerceIn(1, 120),
-            focusTimerIsBreak = prefs.getBoolean(KEY_FOCUS_TIMER_IS_BREAK, false),
+            focusTimerIsBreak = savedPhase != PomodoroPhase.FOCUS,
+            focusTimerPhase = savedPhase,
+            pomodoroFocusMinutes = prefs.getInt(KEY_POMO_FOCUS_MINS, 25).coerceIn(1, 120),
+            pomodoroShortBreakMinutes = prefs.getInt(KEY_POMO_SHORT_BREAK_MINS, 5).coerceIn(1, 60),
+            pomodoroLongBreakMinutes = prefs.getInt(KEY_POMO_LONG_BREAK_MINS, 15).coerceIn(5, 60),
+            pomodoroDailyGoal = prefs.getInt(KEY_POMO_DAILY_GOAL, 4).coerceIn(1, 12),
+            pomodoroAutoStartBreak = prefs.getBoolean(KEY_POMO_AUTO_BREAK, false),
+            pomodoroKeepScreenOn = prefs.getBoolean(KEY_POMO_KEEP_SCREEN_ON, false),
+            pomodoroVibrateOnFinish = prefs.getBoolean(KEY_POMO_VIBRATE, true),
+            pomodoroFocusLabel = prefs.getString(KEY_POMO_LABEL, "") ?: "",
             focusSessionsDate = prefs.getString(KEY_FOCUS_SESSIONS_DATE, "") ?: "",
             focusSessionsCount = prefs.getInt(KEY_FOCUS_SESSIONS_COUNT, 0).coerceAtLeast(0),
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
@@ -262,6 +324,7 @@ class LauncherPreferences(context: Context) {
         _settings.value = next
         prefs.edit()
             .putString(KEY_TEMPLATE, next.template.name)
+            .putString(KEY_HOME_FAV_STYLE, next.homeFavoritesStyle.name)
             .putString(KEY_ICON_STYLE, next.iconStyle.name)
             .putBoolean(KEY_ANIMATE_ICONS, next.animateIcons)
             .putString(KEY_FONT_PRESET, next.fontPreset.name)
@@ -290,6 +353,15 @@ class LauncherPreferences(context: Context) {
             .putLong(KEY_FOCUS_TIMER_PAUSED_MS, next.focusTimerPausedRemainingMs)
             .putInt(KEY_FOCUS_TIMER_MINS, next.focusTimerTotalMinutes)
             .putBoolean(KEY_FOCUS_TIMER_IS_BREAK, next.focusTimerIsBreak)
+            .putString(KEY_FOCUS_TIMER_PHASE, next.focusTimerPhase.name)
+            .putInt(KEY_POMO_FOCUS_MINS, next.pomodoroFocusMinutes)
+            .putInt(KEY_POMO_SHORT_BREAK_MINS, next.pomodoroShortBreakMinutes)
+            .putInt(KEY_POMO_LONG_BREAK_MINS, next.pomodoroLongBreakMinutes)
+            .putInt(KEY_POMO_DAILY_GOAL, next.pomodoroDailyGoal)
+            .putBoolean(KEY_POMO_AUTO_BREAK, next.pomodoroAutoStartBreak)
+            .putBoolean(KEY_POMO_KEEP_SCREEN_ON, next.pomodoroKeepScreenOn)
+            .putBoolean(KEY_POMO_VIBRATE, next.pomodoroVibrateOnFinish)
+            .putString(KEY_POMO_LABEL, next.pomodoroFocusLabel)
             .putString(KEY_FOCUS_SESSIONS_DATE, next.focusSessionsDate)
             .putInt(KEY_FOCUS_SESSIONS_COUNT, next.focusSessionsCount)
             .putString(KEY_USER_NAME, next.userName)
@@ -316,13 +388,13 @@ class LauncherPreferences(context: Context) {
     }
 
     /**
-     * Applies a template's visual theme while STRICTLY preserving user toggles like showAppIcons!
+     * Applies a template's visual theme while STRICTLY preserving user toggles like showAppIcons & homeFavoritesStyle!
      */
     fun applyTemplate(template: LauncherTemplate) = update { current ->
         val accent = when (template) {
             LauncherTemplate.CRIMSON_CARBON, LauncherTemplate.CHRONO_NOIR -> AccentPreset.CRIMSON
             LauncherTemplate.NOIR_SIGNAL -> AccentPreset.AMBER
-            LauncherTemplate.FOCUS_STUDIO -> AccentPreset.SAGE
+            LauncherTemplate.POMODORO_PORTRAIT, LauncherTemplate.POMODORO_LANDSCAPE -> AccentPreset.SAGE
             else -> AccentPreset.MONO
         }
         current.copy(
@@ -442,21 +514,73 @@ class LauncherPreferences(context: Context) {
 
     fun selectFocusDuration(minutes: Int, isBreak: Boolean = false) = update { current ->
         val clamped = minutes.coerceIn(1, 120)
+        val phase = if (isBreak) PomodoroPhase.SHORT_BREAK else PomodoroPhase.FOCUS
         current.copy(
             focusTimerEndMillis = 0L,
             focusTimerPausedRemainingMs = 0L,
             focusTimerTotalMinutes = clamped,
-            focusTimerIsBreak = isBreak
+            focusTimerIsBreak = isBreak,
+            focusTimerPhase = phase
         )
+    }
+
+    fun selectPomodoroPhase(phase: PomodoroPhase) = update { current ->
+        val mins = when (phase) {
+            PomodoroPhase.FOCUS -> current.pomodoroFocusMinutes
+            PomodoroPhase.SHORT_BREAK -> current.pomodoroShortBreakMinutes
+            PomodoroPhase.LONG_BREAK -> current.pomodoroLongBreakMinutes
+        }.coerceIn(1, 120)
+        current.copy(
+            focusTimerEndMillis = 0L,
+            focusTimerPausedRemainingMs = 0L,
+            focusTimerTotalMinutes = mins,
+            focusTimerIsBreak = phase != PomodoroPhase.FOCUS,
+            focusTimerPhase = phase
+        )
+    }
+
+    fun nudgePomodoroMinutes(delta: Int) = update { current ->
+        val isIdle = current.focusTimerEndMillis <= 0L && current.focusTimerPausedRemainingMs <= 0L
+        if (!isIdle) return@update current
+        when (current.focusTimerPhase) {
+            PomodoroPhase.FOCUS -> {
+                val next = (current.focusTimerTotalMinutes + delta).coerceIn(1, 120)
+                current.copy(
+                    focusTimerTotalMinutes = next,
+                    pomodoroFocusMinutes = next
+                )
+            }
+            PomodoroPhase.SHORT_BREAK -> {
+                val next = (current.focusTimerTotalMinutes + delta).coerceIn(1, 60)
+                current.copy(
+                    focusTimerTotalMinutes = next,
+                    pomodoroShortBreakMinutes = next
+                )
+            }
+            PomodoroPhase.LONG_BREAK -> {
+                val next = (current.focusTimerTotalMinutes + delta).coerceIn(5, 60)
+                current.copy(
+                    focusTimerTotalMinutes = next,
+                    pomodoroLongBreakMinutes = next
+                )
+            }
+        }
     }
 
     fun startFocusTimer(minutes: Int, isBreak: Boolean = false) = update { current ->
         val clamped = minutes.coerceIn(1, 120)
+        val phase = if (isBreak) {
+            if (current.focusTimerPhase == PomodoroPhase.LONG_BREAK) PomodoroPhase.LONG_BREAK
+            else PomodoroPhase.SHORT_BREAK
+        } else {
+            PomodoroPhase.FOCUS
+        }
         current.copy(
             focusTimerEndMillis = System.currentTimeMillis() + clamped * 60_000L,
             focusTimerPausedRemainingMs = 0L,
             focusTimerTotalMinutes = clamped,
-            focusTimerIsBreak = isBreak
+            focusTimerIsBreak = isBreak,
+            focusTimerPhase = phase
         )
     }
 
@@ -486,21 +610,95 @@ class LauncherPreferences(context: Context) {
     }
 
     fun stopFocusTimer() = update { current ->
+        val mins = when (current.focusTimerPhase) {
+            PomodoroPhase.FOCUS -> current.pomodoroFocusMinutes
+            PomodoroPhase.SHORT_BREAK -> current.pomodoroShortBreakMinutes
+            PomodoroPhase.LONG_BREAK -> current.pomodoroLongBreakMinutes
+        }.coerceIn(1, 120)
         current.copy(
             focusTimerEndMillis = 0L,
-            focusTimerPausedRemainingMs = 0L
+            focusTimerPausedRemainingMs = 0L,
+            focusTimerTotalMinutes = mins
         )
     }
 
     fun recordFocusSessionCompleted(todayIso: String) = update { current ->
-        val nextCount = if (current.focusSessionsDate == todayIso) current.focusSessionsCount + 1 else 1
+        val wasFocus = current.focusTimerPhase == PomodoroPhase.FOCUS
+        if (wasFocus) {
+            val nextCount = if (current.focusSessionsDate == todayIso) current.focusSessionsCount + 1 else 1
+            val goal = current.pomodoroDailyGoal.coerceIn(1, 12)
+            val nextPhase = if (nextCount % goal == 0) PomodoroPhase.LONG_BREAK else PomodoroPhase.SHORT_BREAK
+            val nextMins = if (nextPhase == PomodoroPhase.LONG_BREAK) {
+                current.pomodoroLongBreakMinutes
+            } else {
+                current.pomodoroShortBreakMinutes
+            }.coerceIn(1, 60)
+            val nextEnd = if (current.pomodoroAutoStartBreak) {
+                System.currentTimeMillis() + nextMins * 60_000L
+            } else {
+                0L
+            }
+            current.copy(
+                focusTimerEndMillis = nextEnd,
+                focusTimerPausedRemainingMs = 0L,
+                focusTimerTotalMinutes = nextMins,
+                focusTimerIsBreak = true,
+                focusTimerPhase = nextPhase,
+                focusSessionsDate = todayIso,
+                focusSessionsCount = nextCount
+            )
+        } else {
+            val focusMins = current.pomodoroFocusMinutes.coerceIn(1, 120)
+            current.copy(
+                focusTimerEndMillis = 0L,
+                focusTimerPausedRemainingMs = 0L,
+                focusTimerTotalMinutes = focusMins,
+                focusTimerIsBreak = false,
+                focusTimerPhase = PomodoroPhase.FOCUS
+            )
+        }
+    }
+
+    fun setPomodoroFocusMinutes(mins: Int) = update { current ->
+        val clamped = mins.coerceIn(1, 120)
+        val idleOnFocus = current.focusTimerEndMillis <= 0L &&
+            current.focusTimerPausedRemainingMs <= 0L &&
+            current.focusTimerPhase == PomodoroPhase.FOCUS
         current.copy(
-            focusTimerEndMillis = 0L,
-            focusTimerPausedRemainingMs = 0L,
-            focusSessionsDate = todayIso,
-            focusSessionsCount = nextCount
+            pomodoroFocusMinutes = clamped,
+            focusTimerTotalMinutes = if (idleOnFocus) clamped else current.focusTimerTotalMinutes
         )
     }
+
+    fun setPomodoroShortBreakMinutes(mins: Int) = update { current ->
+        val clamped = mins.coerceIn(1, 60)
+        val idleOnShort = current.focusTimerEndMillis <= 0L &&
+            current.focusTimerPausedRemainingMs <= 0L &&
+            current.focusTimerPhase == PomodoroPhase.SHORT_BREAK
+        current.copy(
+            pomodoroShortBreakMinutes = clamped,
+            focusTimerTotalMinutes = if (idleOnShort) clamped else current.focusTimerTotalMinutes
+        )
+    }
+
+    fun setPomodoroLongBreakMinutes(mins: Int) = update { current ->
+        val clamped = mins.coerceIn(5, 60)
+        val idleOnLong = current.focusTimerEndMillis <= 0L &&
+            current.focusTimerPausedRemainingMs <= 0L &&
+            current.focusTimerPhase == PomodoroPhase.LONG_BREAK
+        current.copy(
+            pomodoroLongBreakMinutes = clamped,
+            focusTimerTotalMinutes = if (idleOnLong) clamped else current.focusTimerTotalMinutes
+        )
+    }
+
+    fun setPomodoroDailyGoal(goal: Int) = update { it.copy(pomodoroDailyGoal = goal.coerceIn(1, 12)) }
+    fun setPomodoroAutoStartBreak(enabled: Boolean) = update { it.copy(pomodoroAutoStartBreak = enabled) }
+    fun setPomodoroKeepScreenOn(enabled: Boolean) = update { it.copy(pomodoroKeepScreenOn = enabled) }
+    fun setPomodoroVibrateOnFinish(enabled: Boolean) = update { it.copy(pomodoroVibrateOnFinish = enabled) }
+    fun setPomodoroFocusLabel(label: String) = update { it.copy(pomodoroFocusLabel = label.take(40)) }
+    fun resetFocusSessionsToday() = update { it.copy(focusSessionsCount = 0) }
+    fun setHomeFavoritesStyle(style: HomeFavoritesStyle) = update { it.copy(homeFavoritesStyle = style) }
 
     fun setIconStyle(style: IconStyle) = update { it.copy(iconStyle = style) }
     fun setAnimateIcons(animate: Boolean) = update { it.copy(animateIcons = animate) }
@@ -633,6 +831,7 @@ class LauncherPreferences(context: Context) {
 
     companion object {
         private const val KEY_TEMPLATE = "launcher_template"
+        private const val KEY_HOME_FAV_STYLE = "home_favorites_style"
         private const val KEY_ICON_STYLE = "icon_style"
         private const val KEY_ANIMATE_ICONS = "animate_icons"
         private const val KEY_FONT_PRESET = "font_preset"
@@ -661,6 +860,15 @@ class LauncherPreferences(context: Context) {
         private const val KEY_FOCUS_TIMER_PAUSED_MS = "focus_timer_paused_ms"
         private const val KEY_FOCUS_TIMER_MINS = "focus_timer_total_mins"
         private const val KEY_FOCUS_TIMER_IS_BREAK = "focus_timer_is_break"
+        private const val KEY_FOCUS_TIMER_PHASE = "focus_timer_phase"
+        private const val KEY_POMO_FOCUS_MINS = "pomodoro_focus_mins"
+        private const val KEY_POMO_SHORT_BREAK_MINS = "pomodoro_short_break_mins"
+        private const val KEY_POMO_LONG_BREAK_MINS = "pomodoro_long_break_mins"
+        private const val KEY_POMO_DAILY_GOAL = "pomodoro_daily_goal"
+        private const val KEY_POMO_AUTO_BREAK = "pomodoro_auto_start_break"
+        private const val KEY_POMO_KEEP_SCREEN_ON = "pomodoro_keep_screen_on"
+        private const val KEY_POMO_VIBRATE = "pomodoro_vibrate_on_finish"
+        private const val KEY_POMO_LABEL = "pomodoro_focus_label"
         private const val KEY_FOCUS_SESSIONS_DATE = "focus_sessions_date"
         private const val KEY_FOCUS_SESSIONS_COUNT = "focus_sessions_count"
         private const val KEY_USER_NAME = "user_name"

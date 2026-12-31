@@ -113,7 +113,7 @@ fun FavoriteReorderOverlay(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "ATUR URUTAN FAVORIT",
+                        text = "ATUR URUTAN TITIK FAVORIT",
                         color = Color.White,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 13.sp,
@@ -121,7 +121,7 @@ fun FavoriteReorderOverlay(
                         letterSpacing = 1.6.sp
                     )
                     Text(
-                        text = "Seret gagang titik atau ketuk panah untuk pindah posisi",
+                        text = "Urutan 1 → terakhir sesuai posisi titik dari kiri ke kanan di layar utama",
                         color = Color.White.copy(alpha = 0.54f),
                         fontFamily = JakartaFontFamily,
                         fontSize = 11.5.sp,
@@ -243,14 +243,25 @@ fun FavoriteReorderOverlay(
                                 }
                             }
 
-                            Text(
-                                text = "${index + 1}",
-                                color = Color.White.copy(alpha = 0.44f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.width(18.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.width(34.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.85f))
+                                )
+                                Text(
+                                    text = "${index + 1}",
+                                    color = Color.White.copy(alpha = 0.62f),
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
 
                             if (settings.showAppIcons) {
                                 FokusAppIcon(

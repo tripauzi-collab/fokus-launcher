@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -59,6 +60,11 @@ class FokusAccessibilityService : AccessibilityService() {
                 runCatching { syncOverlayFromPrefs() }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching { edgeGestureManager?.refreshLayoutForConfiguration() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

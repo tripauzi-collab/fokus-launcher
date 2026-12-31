@@ -79,6 +79,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.FontPreset
 import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.HomeFavoritesStyle
 import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
@@ -92,6 +93,7 @@ import kotlin.math.roundToInt
 private enum class SettingsPage(val title: String) {
     HUB("Pengaturan"),
     TEMPLATES("Template & Wallpaper"),
+    POMODORO("Pomodoro & Fokus"),
     TYPOGRAPHY("Tipografi & Font"),
     ICONS("Ikon & Tampilan"),
     GESTURES("Navigasi Gesture & Kunci Layar"),
@@ -102,7 +104,9 @@ private enum class SettingsPage(val title: String) {
 @Composable
 fun SettingsScreen(
     settings: LauncherSettings,
+    initialOpenPomodoro: Boolean,
     favoriteAppsCount: Int,
+    focusSessionsTodayCount: Int,
     hiddenApps: List<AppInfo>,
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
@@ -117,7 +121,18 @@ fun SettingsScreen(
     availableUpdate: UpdateInfo?,
     downloadProgress: Float?,
     onApplyTemplate: (LauncherTemplate) -> Unit,
+    onHomeFavoritesStyleChange: (HomeFavoritesStyle) -> Unit,
     onSwipeSwitchTemplateChange: (Boolean) -> Unit,
+    onPomodoroFocusMinutesChange: (Int) -> Unit,
+    onPomodoroShortBreakMinutesChange: (Int) -> Unit,
+    onPomodoroLongBreakMinutesChange: (Int) -> Unit,
+    onPomodoroDailyGoalChange: (Int) -> Unit,
+    onPomodoroAutoStartBreakChange: (Boolean) -> Unit,
+    onPomodoroKeepScreenOnChange: (Boolean) -> Unit,
+    onPomodoroVibrateChange: (Boolean) -> Unit,
+    onPomodoroFocusLabelChange: (String) -> Unit,
+    onResetPomodoroSessionsToday: () -> Unit,
+    onOpenPomodoroTemplate: (LauncherTemplate) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     onAnimateIconsChange: (Boolean) -> Unit,
     onFontPresetChange: (FontPreset) -> Unit,
@@ -160,7 +175,15 @@ fun SettingsScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var activePage by remember { mutableStateOf(SettingsPage.HUB) }
+    var activePage by remember {
+        mutableStateOf(if (initialOpenPomodoro) SettingsPage.POMODORO else SettingsPage.HUB)
+    }
+
+    LaunchedEffect(initialOpenPomodoro) {
+        if (initialOpenPomodoro) {
+            activePage = SettingsPage.POMODORO
+        }
+    }
 
     BackHandler(enabled = activePage != SettingsPage.HUB) {
         activePage = SettingsPage.HUB
@@ -238,6 +261,21 @@ fun SettingsScreen(
                     onDimAlphaChange = onDimAlphaChange
                 )
 
+                SettingsPage.POMODORO -> PomodoroSubPage(
+                    settings = settings,
+                    sessionsTodayCount = focusSessionsTodayCount,
+                    onFocusMinutesChange = onPomodoroFocusMinutesChange,
+                    onShortBreakMinutesChange = onPomodoroShortBreakMinutesChange,
+                    onLongBreakMinutesChange = onPomodoroLongBreakMinutesChange,
+                    onDailyGoalChange = onPomodoroDailyGoalChange,
+                    onAutoStartBreakChange = onPomodoroAutoStartBreakChange,
+                    onKeepScreenOnChange = onPomodoroKeepScreenOnChange,
+                    onVibrateChange = onPomodoroVibrateChange,
+                    onFocusLabelChange = onPomodoroFocusLabelChange,
+                    onResetSessionsToday = onResetPomodoroSessionsToday,
+                    onOpenTemplate = onOpenPomodoroTemplate
+                )
+
                 SettingsPage.TYPOGRAPHY -> TypographySubPage(
                     settings = settings,
                     sampleApps = sampleApps,
@@ -250,6 +288,8 @@ fun SettingsScreen(
                 SettingsPage.ICONS -> IconsAppearanceSubPage(
                     settings = settings,
                     sampleApps = sampleApps,
+                    onHomeFavoritesStyleChange = onHomeFavoritesStyleChange,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onIconStyleChange = onIconStyleChange,
                     onAnimateIconsChange = onAnimateIconsChange,
                     onIconSizeChange = onIconSizeChange,
@@ -285,6 +325,7 @@ fun SettingsScreen(
                     hiddenApps = hiddenApps,
                     mindfulApps = mindfulApps,
                     savedTodayCount = savedTodayCount,
+                    onHomeFavoritesStyleChange = onHomeFavoritesStyleChange,
                     onSortFrequentChange = onSortFrequentChange,
                     onResetLaunchCounts = onResetLaunchCounts,
                     onOpenReorderFavorites = onOpenReorderFavorites,
@@ -416,8 +457,17 @@ private fun SettingsHubPage(
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_template,
                 title = "Template & Wallpaper",
-                subtitle = "${settings.template.label} • ${LauncherTemplate.entries.size} desain editorial + personalisasi nama",
+                subtitle = "${settings.template.label} • ${LauncherTemplate.entries.size} desain (termasuk Portrait & Landscape)",
                 onClick = { onOpenPage(SettingsPage.TEMPLATES) }
+            )
+        }
+
+        item {
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_pomodoro,
+                title = "Pomodoro & Fokus",
+                subtitle = "Fokus ${settings.pomodoroFocusMinutes}m • Rehat ${settings.pomodoroShortBreakMinutes}m • Panjang ${settings.pomodoroLongBreakMinutes}m • Target ${settings.pomodoroDailyGoal} sesi",
+                onClick = { onOpenPage(SettingsPage.POMODORO) }
             )
         }
 
@@ -434,7 +484,7 @@ private fun SettingsHubPage(
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_icon,
                 title = "Ikon & Tampilan",
-                subtitle = "${settings.iconStyle.label} • ${settings.iconSizeDp.roundToInt()}dp • ${settings.themeMode.label}",
+                subtitle = "${settings.homeFavoritesStyle.label} • ${settings.iconStyle.label} • ${settings.themeMode.label}",
                 onClick = { onOpenPage(SettingsPage.ICONS) }
             )
         }
@@ -577,6 +627,303 @@ private fun TemplatesSubPage(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 1B: POMODORO & FOKUS (DEDICATED CUSTOMIZATION)
+ * ========================================================================= */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PomodoroSubPage(
+    settings: LauncherSettings,
+    sessionsTodayCount: Int,
+    onFocusMinutesChange: (Int) -> Unit,
+    onShortBreakMinutesChange: (Int) -> Unit,
+    onLongBreakMinutesChange: (Int) -> Unit,
+    onDailyGoalChange: (Int) -> Unit,
+    onAutoStartBreakChange: (Boolean) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onVibrateChange: (Boolean) -> Unit,
+    onFocusLabelChange: (String) -> Unit,
+    onResetSessionsToday: () -> Unit,
+    onOpenTemplate: (LauncherTemplate) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item { SectionLabel("BUKA TEMPLATE POMODORO (BEBAS APLIKASI)") }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PomodoroTemplateLaunchCard(
+                    title = "Zenith Portrait",
+                    subtitle = "Tegak • Tumpuk",
+                    previewRes = R.drawable.bg_pomodoro_portrait,
+                    active = settings.template == LauncherTemplate.POMODORO_PORTRAIT,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenTemplate(LauncherTemplate.POMODORO_PORTRAIT) }
+                )
+                PomodoroTemplateLaunchCard(
+                    title = "StandBy Desk",
+                    subtitle = "Landscape • Meja",
+                    previewRes = R.drawable.bg_pomodoro_landscape,
+                    active = settings.template == LauncherTemplate.POMODORO_LANDSCAPE,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenTemplate(LauncherTemplate.POMODORO_LANDSCAPE) }
+                )
+            }
+        }
+
+        item { SectionLabel("ATUR DURASI TIMER KUSTOM") }
+
+        item {
+            SettingsCardContainer {
+                PomodoroDurationEditor(
+                    title = "Durasi Fokus",
+                    minutes = settings.pomodoroFocusMinutes,
+                    minMinutes = 1,
+                    maxMinutes = 120,
+                    presets = listOf(15, 25, 45, 60, 90),
+                    onChange = onFocusMinutesChange
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(16.dp))
+                PomodoroDurationEditor(
+                    title = "Istirahat Singkat",
+                    minutes = settings.pomodoroShortBreakMinutes,
+                    minMinutes = 1,
+                    maxMinutes = 30,
+                    presets = listOf(3, 5, 10, 15),
+                    onChange = onShortBreakMinutesChange
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(16.dp))
+                PomodoroDurationEditor(
+                    title = "Istirahat Panjang",
+                    minutes = settings.pomodoroLongBreakMinutes,
+                    minMinutes = 5,
+                    maxMinutes = 60,
+                    presets = listOf(15, 20, 30, 45),
+                    onChange = onLongBreakMinutesChange
+                )
+            }
+        }
+
+        item { SectionLabel("TARGET HARIAN & LABEL SESI") }
+
+        item {
+            SettingsCardContainer {
+                SliderWithValue(
+                    title = "Target Sesi Harian",
+                    valueText = "${settings.pomodoroDailyGoal} sesi",
+                    value = settings.pomodoroDailyGoal.toFloat(),
+                    valueRange = 1f..12f,
+                    onValueChange = { onDailyGoalChange(it.roundToInt()) }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Selesai hari ini: $sessionsTodayCount / ${settings.pomodoroDailyGoal} sesi",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    if (sessionsTodayCount > 0) {
+                        OutlinedButton(onClick = onResetSessionsToday) {
+                            Text("Reset", fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = settings.pomodoroFocusLabel,
+                    onValueChange = onFocusLabelChange,
+                    label = { Text("Label Sesi Opsional (contoh: Deep Work)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        item { SectionLabel("PERILAKU & HEMAT BATERAI") }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Otomatis Lanjut ke Istirahat",
+                    subtitle = "Saat sesi fokus berakhir, timer istirahat langsung berjalan otomatis",
+                    checked = settings.pomodoroAutoStartBreak,
+                    onCheckedChange = onAutoStartBreakChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                ToggleRow(
+                    title = "Getar Saat Sesi Selesai",
+                    subtitle = "Beri tanda getar halus saat hitungan mundur mencapai 00:00",
+                    checked = settings.pomodoroVibrateOnFinish,
+                    onCheckedChange = onVibrateChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                ToggleRow(
+                    title = "Layar Tetap Menyala Saat Timer Jalan",
+                    subtitle = "Cocok untuk StandBy Landscape di meja (default MATI agar baterai tetap hemat & HP dingin)",
+                    checked = settings.pomodoroKeepScreenOn,
+                    onCheckedChange = onKeepScreenOnChange
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun PomodoroTemplateLaunchCard(
+    title: String,
+    subtitle: String,
+    previewRes: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (active) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                width = if (active) 1.5.dp else 1.dp,
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Image(
+            painter = painterResource(id = previewRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(0.7.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 11.5.sp
+                )
+            }
+            if (active) CheckBadge()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PomodoroDurationEditor(
+    title: String,
+    minutes: Int,
+    minMinutes: Int,
+    maxMinutes: Int,
+    presets: List<Int>,
+    onChange: (Int) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontFamily = JakartaFontFamily,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onChange((minutes - 1).coerceIn(minMinutes, maxMinutes)) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("−", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Text(
+                    text = "$minutes mnt",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onChange((minutes + 1).coerceIn(minMinutes, maxMinutes)) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+            }
+        }
+        Slider(
+            value = minutes.toFloat().coerceIn(minMinutes.toFloat(), maxMinutes.toFloat()),
+            onValueChange = { onChange(it.roundToInt().coerceIn(minMinutes, maxMinutes)) },
+            valueRange = minMinutes.toFloat()..maxMinutes.toFloat()
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.forEach { preset ->
+                FilterChip(
+                    selected = minutes == preset,
+                    onClick = { onChange(preset) },
+                    label = { Text("${preset}m", fontSize = 12.sp) }
+                )
+            }
+        }
     }
 }
 
@@ -816,6 +1163,8 @@ private fun TypographySubPage(
 private fun IconsAppearanceSubPage(
     settings: LauncherSettings,
     sampleApps: List<AppInfo>,
+    onHomeFavoritesStyleChange: (HomeFavoritesStyle) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     onAnimateIconsChange: (Boolean) -> Unit,
     onIconSizeChange: (Float) -> Unit,
@@ -872,6 +1221,70 @@ private fun IconsAppearanceSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item {
+            SectionLabel("PINTASAN APLIKASI DI LAYAR UTAMA")
+            SettingsCardContainer {
+                Text(
+                    text = "Pilih cara menampilkan aplikasi favorit di Home (template Pomodoro & Nordic Fog tetap 100% bebas aplikasi).",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                HomeFavoritesStyle.entries.forEach { style ->
+                    val selected = settings.homeFavoritesStyle == style
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                else Color.Transparent
+                            )
+                            .border(
+                                width = if (selected) 1.2.dp else 0.8.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onHomeFavoritesStyleChange(style) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = style.label,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = style.subtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        if (selected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            CheckBadge()
+                        }
+                    }
+                }
+                if (settings.favoritePackages.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenReorderFavorites,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Atur Urutan Titik Favorit (${settings.favoritePackages.size} App)")
+                    }
+                }
+            }
+        }
 
         // Interactive One-Shot Icon Showcase Bar (tap to spin!)
         item {
@@ -1314,6 +1727,7 @@ private fun GesturesSubPage(
 /* =========================================================================
  * SUB-PAGE 5: WIDGET & APLIKASI TERSEMBUNYI
  * ========================================================================= */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WidgetsAppsSubPage(
     settings: LauncherSettings,
@@ -1321,6 +1735,7 @@ private fun WidgetsAppsSubPage(
     hiddenApps: List<AppInfo>,
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
+    onHomeFavoritesStyleChange: (HomeFavoritesStyle) -> Unit,
     onSortFrequentChange: (Boolean) -> Unit,
     onResetLaunchCounts: () -> Unit,
     onOpenReorderFavorites: () -> Unit,
@@ -1339,24 +1754,34 @@ private fun WidgetsAppsSubPage(
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        item { SectionLabel("FAVORIT LAYAR UTAMA ($favoriteAppsCount)") }
+        item { SectionLabel("TITIK PINTASAN & FAVORIT LAYAR UTAMA ($favoriteAppsCount)") }
 
         item {
             SettingsCardContainer {
                 Text(
-                    text = "Ubah urutan aplikasi favorit di Home dengan seret (drag) atau panah. Kamu juga bisa langsung tekan lama aplikasi favorit di Home untuk geser posisinya.",
+                    text = "Atur gaya pintasan favorit di layar utama (default: Titik Minimalis super clean — tekan lama titik di Home untuk intip nama app & geser posisi).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeFavoritesStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.homeFavoritesStyle == style,
+                            onClick = { onHomeFavoritesStyleChange(style) },
+                            label = { Text(style.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = onOpenReorderFavorites,
                     enabled = favoriteAppsCount > 0,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (favoriteAppsCount > 0) "Atur Urutan Favorit ($favoriteAppsCount App)"
+                        if (favoriteAppsCount > 0) "Atur Urutan Titik Favorit ($favoriteAppsCount App)"
                         else "Belum Ada Aplikasi Favorit"
                     )
                 }
@@ -1442,7 +1867,7 @@ private fun WidgetsAppsSubPage(
                     onClick = onOpenFocusHub,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Buka Template Pomodoro (Focus Studio)")
+                    Text("Buka Template Pomodoro (Zenith Portrait)")
                 }
             }
         }
@@ -1860,13 +2285,33 @@ private fun TemplateCard(
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = template.label,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontFamily = JakartaFontFamily,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = template.label,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (template.isPomodoro) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (template.isLandscape) "LANDSCAPE" else "PORTRAIT",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = template.subtitle,
@@ -1888,7 +2333,8 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
     LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
     LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
-    LauncherTemplate.FOCUS_STUDIO -> R.drawable.bg_focus_studio
+    LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
+    LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
 }
 
 @Composable

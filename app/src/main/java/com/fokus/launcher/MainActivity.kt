@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
@@ -113,6 +114,8 @@ class MainActivity : ComponentActivity() {
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
+    private var openSettingsOnPomodoro by mutableStateOf(false)
+    private var lastPomodoroTemplate by mutableStateOf(LauncherTemplate.POMODORO_PORTRAIT)
     private var showFocusHub by mutableStateOf(false)
     private var showQuickGoogle by mutableStateOf(false)
     private var showReorderFavorites by mutableStateOf(false)
@@ -238,6 +241,7 @@ class MainActivity : ComponentActivity() {
                     }
                     currentScreen != LauncherScreen.HOME -> {
                         drawerAutoFocusSearch = false
+                        openSettingsOnPomodoro = false
                         currentScreen = LauncherScreen.HOME
                     }
                 }
@@ -410,6 +414,41 @@ class MainActivity : ComponentActivity() {
                 !showQuickGoogle &&
                 !showReorderFavorites &&
                 pendingMindfulApp == null
+
+            LaunchedEffect(settings.template) {
+                if (settings.template.isPomodoro) {
+                    lastPomodoroTemplate = settings.template
+                }
+            }
+
+            // Seamless in-place Landscape Desk rotation ONLY for StandBy Pomodoro Home;
+            // auto-reverts to Portrait cleanly on all other templates, Drawer, Settings & Overlays!
+            val shouldUseLandscape = settings.template.isLandscape && isHomeActive
+            LaunchedEffect(shouldUseLandscape) {
+                val desired = if (shouldUseLandscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                if (requestedOrientation != desired) {
+                    requestedOrientation = desired
+                }
+            }
+
+            // Thermal-safe optional keep-screen-on (OFF by default; ONLY active when user opts in & timer is running)
+            val shouldKeepScreenOn = isActivityResumed &&
+                isHomeActive &&
+                settings.template.isPomodoro &&
+                settings.pomodoroKeepScreenOn &&
+                focusTimerRemainingMins != null
+            LaunchedEffect(shouldKeepScreenOn) {
+                if (shouldKeepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
             val homeAlpha by animateFloatAsState(
                 targetValue = if (isHomeActive) 1f else 0.22f,
                 animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
@@ -434,7 +473,8 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
                             LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
                             LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
-                            LauncherTemplate.FOCUS_STUDIO -> R.drawable.bg_focus_studio
+                            LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
+                            LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
                         }
                         Crossfade(
                             targetState = bgRes,
@@ -477,10 +517,21 @@ class MainActivity : ComponentActivity() {
                             onHideApp = { preferences.setHidden(it, true) },
                             onAppInfo = { appRepository.openAppInfo(it) },
                             onUninstall = { appRepository.uninstallApp(it) },
-                            onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
-                            onJumpToPomodoroTemplate = { preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO) },
-                            onSelectFocusDuration = { mins, isBrk ->
-                                preferences.selectFocusDuration(mins, isBrk)
+                            onOpenSettings = {
+                                openSettingsOnPomodoro = false
+                                currentScreen = LauncherScreen.SETTINGS
+                            },
+                            onOpenPomodoroSettings = {
+                                openSettingsOnPomodoro = true
+                                currentScreen = LauncherScreen.SETTINGS
+                            },
+                            onJumpToPomodoroTemplate = { preferences.applyTemplate(lastPomodoroTemplate) },
+                            onSelectPomodoroPhase = { phase ->
+                                preferences.selectPomodoroPhase(phase)
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onNudgePomodoroMinutes = { delta ->
+                                preferences.nudgePomodoroMinutes(delta)
                                 nowMillis = System.currentTimeMillis()
                             },
                             onStartFocusTimer = { mins, isBrk ->
@@ -503,9 +554,6 @@ class MainActivity : ComponentActivity() {
                                 preferences.recordFocusSessionCompleted(todayIso)
                                 nowMillis = System.currentTimeMillis()
                             },
-                            onAddFocusTask = { preferences.addFocusTask(it) },
-                            onToggleFocusTask = { preferences.toggleFocusTask(it) },
-                            onDeleteFocusTask = { preferences.deleteFocusTask(it) },
                             onSwipeTemplate = { delta -> preferences.cycleTemplate(delta) },
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
@@ -557,10 +605,11 @@ class MainActivity : ComponentActivity() {
                                 onOpenFocusHub = {
                                     drawerAutoFocusSearch = false
                                     currentScreen = LauncherScreen.HOME
-                                    preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
+                                    preferences.applyTemplate(lastPomodoroTemplate)
                                 },
                                 onOpenSettings = {
                                     drawerAutoFocusSearch = false
+                                    openSettingsOnPomodoro = false
                                     currentScreen = LauncherScreen.SETTINGS
                                 },
                                 onClose = {
@@ -583,7 +632,9 @@ class MainActivity : ComponentActivity() {
                         ) {
                             SettingsScreen(
                                 settings = settings,
+                                initialOpenPomodoro = openSettingsOnPomodoro,
                                 favoriteAppsCount = favoriteApps.size,
+                                focusSessionsTodayCount = focusSessionsTodayCount,
                                 hiddenApps = hiddenApps,
                                 mindfulApps = mindfulApps,
                                 savedTodayCount = savedTodayCount,
@@ -598,7 +649,22 @@ class MainActivity : ComponentActivity() {
                                 availableUpdate = availableUpdate,
                                 downloadProgress = downloadProgress,
                                 onApplyTemplate = { preferences.applyTemplate(it) },
+                                onHomeFavoritesStyleChange = { preferences.setHomeFavoritesStyle(it) },
                                 onSwipeSwitchTemplateChange = { preferences.setSwipeSwitchTemplate(it) },
+                                onPomodoroFocusMinutesChange = { preferences.setPomodoroFocusMinutes(it) },
+                                onPomodoroShortBreakMinutesChange = { preferences.setPomodoroShortBreakMinutes(it) },
+                                onPomodoroLongBreakMinutesChange = { preferences.setPomodoroLongBreakMinutes(it) },
+                                onPomodoroDailyGoalChange = { preferences.setPomodoroDailyGoal(it) },
+                                onPomodoroAutoStartBreakChange = { preferences.setPomodoroAutoStartBreak(it) },
+                                onPomodoroKeepScreenOnChange = { preferences.setPomodoroKeepScreenOn(it) },
+                                onPomodoroVibrateChange = { preferences.setPomodoroVibrateOnFinish(it) },
+                                onPomodoroFocusLabelChange = { preferences.setPomodoroFocusLabel(it) },
+                                onResetPomodoroSessionsToday = { preferences.resetFocusSessionsToday() },
+                                onOpenPomodoroTemplate = { tpl ->
+                                    openSettingsOnPomodoro = false
+                                    currentScreen = LauncherScreen.HOME
+                                    preferences.applyTemplate(tpl)
+                                },
                                 onIconStyleChange = { preferences.setIconStyle(it) },
                                 onAnimateIconsChange = { preferences.setAnimateIcons(it) },
                                 onFontPresetChange = { preferences.setFontPreset(it) },
@@ -639,8 +705,9 @@ class MainActivity : ComponentActivity() {
                                 onToggleMindfulApp = { preferences.toggleMindfulPackage(it) },
                                 onMindfulSecondsChange = { preferences.setMindfulPauseSeconds(it) },
                                 onOpenFocusHub = {
+                                    openSettingsOnPomodoro = false
                                     currentScreen = LauncherScreen.HOME
-                                    preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
+                                    preferences.applyTemplate(LauncherTemplate.POMODORO_PORTRAIT)
                                 },
                                 onCheckUpdate = { checkForAppUpdate() },
                                 onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
@@ -650,11 +717,20 @@ class MainActivity : ComponentActivity() {
                                         startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                                     }
                                 },
-                                onClose = { currentScreen = LauncherScreen.HOME }
+                                onClose = {
+                                    openSettingsOnPomodoro = false
+                                    currentScreen = LauncherScreen.HOME
+                                }
                             )
                         }
 
-                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && !showQuickGoogle && !showReorderFavorites && pendingMindfulApp == null) {
+                        if (currentScreen != LauncherScreen.SETTINGS &&
+                            !shouldUseLandscape &&
+                            !showFocusHub &&
+                            !showQuickGoogle &&
+                            !showReorderFavorites &&
+                            pendingMindfulApp == null
+                        ) {
                             // Right-hand Niagara Alphabet Rail (visible in Drawer, invisible on Home)
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
@@ -1037,6 +1113,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         drawerAutoFocusSearch = false
+        openSettingsOnPomodoro = false
         showFocusHub = false
         showQuickGoogle = false
         showReorderFavorites = false
@@ -1186,12 +1263,19 @@ class MainActivity : ComponentActivity() {
             }
             GestureAction.OPEN_FOCUS_HUB -> {
                 currentScreen = LauncherScreen.HOME
-                preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
+                preferences.applyTemplate(LauncherTemplate.POMODORO_PORTRAIT)
+            }
+            GestureAction.OPEN_POMODORO_LANDSCAPE -> {
+                currentScreen = LauncherScreen.HOME
+                preferences.applyTemplate(LauncherTemplate.POMODORO_LANDSCAPE)
             }
             GestureAction.EXPAND_NOTIFICATIONS -> expandNotificationPanel()
             GestureAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
             GestureAction.OPEN_CAMERA -> openCameraApp()
-            GestureAction.OPEN_SETTINGS -> currentScreen = LauncherScreen.SETTINGS
+            GestureAction.OPEN_SETTINGS -> {
+                openSettingsOnPomodoro = false
+                currentScreen = LauncherScreen.SETTINGS
+            }
             GestureAction.NONE -> Unit
         }
     }
@@ -1215,7 +1299,7 @@ class MainActivity : ComponentActivity() {
             SpotlightCommandId.OPEN_FOCUS_HUB -> {
                 drawerAutoFocusSearch = false
                 currentScreen = LauncherScreen.HOME
-                preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
+                preferences.applyTemplate(lastPomodoroTemplate)
             }
             SpotlightCommandId.OPEN_WIFI -> openSystemSettingsAction(Settings.ACTION_WIFI_SETTINGS)
             SpotlightCommandId.OPEN_BLUETOOTH -> openSystemSettingsAction(Settings.ACTION_BLUETOOTH_SETTINGS)
@@ -1224,6 +1308,7 @@ class MainActivity : ComponentActivity() {
             SpotlightCommandId.OPEN_DISPLAY -> openSystemSettingsAction(Settings.ACTION_DISPLAY_SETTINGS)
             SpotlightCommandId.OPEN_LAUNCHER_SETTINGS -> {
                 drawerAutoFocusSearch = false
+                openSettingsOnPomodoro = false
                 showFocusHub = false
                 currentScreen = LauncherScreen.SETTINGS
             }

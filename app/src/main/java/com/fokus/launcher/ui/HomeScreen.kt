@@ -97,9 +97,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.HomeFavoritesStyle
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.LauncherTemplate
+import com.fokus.launcher.data.PomodoroPhase
 import com.fokus.launcher.ui.theme.DisplayBoldFontFamily
 import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.OswaldFontFamily
@@ -158,16 +160,15 @@ fun HomeScreen(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenPomodoroSettings: () -> Unit,
     onJumpToPomodoroTemplate: () -> Unit,
-    onSelectFocusDuration: (Int, Boolean) -> Unit,
+    onSelectPomodoroPhase: (PomodoroPhase) -> Unit,
+    onNudgePomodoroMinutes: (Int) -> Unit,
     onStartFocusTimer: (Int, Boolean) -> Unit,
     onPauseFocusTimer: () -> Unit,
     onResumeFocusTimer: () -> Unit,
     onResetFocusTimer: () -> Unit,
     onFocusSessionCompleted: () -> Unit,
-    onAddFocusTask: (String) -> Unit,
-    onToggleFocusTask: (String) -> Unit,
-    onDeleteFocusTask: (String) -> Unit,
     onSwipeTemplate: (Int) -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -234,7 +235,7 @@ fun HomeScreen(
         Modifier.statusBarsPadding()
     }
     val bottomSafeModifier = if (settings.hideNavBar) {
-        Modifier.padding(bottom = 12.dp)
+        Modifier.padding(bottom = 10.dp)
     } else {
         Modifier.navigationBarsPadding()
     }
@@ -260,18 +261,19 @@ fun HomeScreen(
                 )
             }
             // Dedicated Horizontal Swipe Zones (inset 36.dp from left/right edges so Alphabet Rails & Back stay clear):
-            // - Upper 62%: quick template switcher
+            // - Upper 62% (75% in landscape): quick template switcher
             // - Lower 38% (thumb zone): configurable quick gesture (default: Quick Google Search!)
             .pointerInput(
                 settings.swipeSwitchTemplate,
                 settings.bottomSwipeAction,
+                settings.template,
                 horizSwipeThresholdPx,
                 edgeGuardPx,
                 onSwipeTemplate,
                 onBottomHorizontalSwipe
             ) {
                 val canSwitchTemplate = settings.swipeSwitchTemplate
-                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE
+                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE && !settings.template.isPomodoro
                 if (!canSwitchTemplate && !canBottomSwipe) return@pointerInput
                 var totalX = 0f
                 var inUpperZone = false
@@ -282,7 +284,8 @@ fun HomeScreen(
                         totalX = 0f
                         fired = false
                         val inHorizSafe = startOffset.x > edgeGuardPx && startOffset.x < (size.width - edgeGuardPx)
-                        val splitY = size.height * 0.62f
+                        val splitRatio = if (settings.template.isPomodoro) 0.85f else 0.62f
+                        val splitY = size.height * splitRatio
                         inUpperZone = inHorizSafe && canSwitchTemplate && startOffset.y < splitY
                         inLowerZone = inHorizSafe && canBottomSwipe && startOffset.y >= splitY
                     },
@@ -471,37 +474,46 @@ fun HomeScreen(
                     onUninstall = onUninstall
                 )
 
-                LauncherTemplate.FOCUS_STUDIO -> FocusStudioHome(
+                LauncherTemplate.POMODORO_PORTRAIT -> PomodoroPortraitHome(
                     clock = clock,
                     isActivityResumed = isActivityResumed,
                     sessionsTodayCount = focusSessionsTodayCount,
-                    favoriteApps = favoriteApps,
                     settings = settings,
-                    widgetView = widgetView,
-                    onSelectDuration = onSelectFocusDuration,
+                    onSelectPhase = onSelectPomodoroPhase,
+                    onNudgeMinutes = onNudgePomodoroMinutes,
                     onStartTimer = onStartFocusTimer,
                     onPauseTimer = onPauseFocusTimer,
                     onResumeTimer = onResumeFocusTimer,
                     onResetTimer = onResetFocusTimer,
                     onSessionCompleted = onFocusSessionCompleted,
-                    onAddTask = onAddFocusTask,
-                    onToggleTask = onToggleFocusTask,
-                    onDeleteTask = onDeleteFocusTask,
-                    onLaunchApp = onLaunchApp,
-                    onToggleFavorite = onToggleFavorite,
-                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
-                    onOpenReorderFavorites = onOpenReorderFavorites,
-                    onToggleMindful = onToggleMindful,
-                    onRenameApp = onRenameApp,
-                    onHideApp = onHideApp,
-                    onAppInfo = onAppInfo,
-                    onUninstall = onUninstall
+                    onOpenPomodoroSettings = onOpenPomodoroSettings
+                )
+
+                LauncherTemplate.POMODORO_LANDSCAPE -> PomodoroLandscapeHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    isActivityResumed = isActivityResumed,
+                    sessionsTodayCount = focusSessionsTodayCount,
+                    settings = settings,
+                    onSelectPhase = onSelectPomodoroPhase,
+                    onNudgeMinutes = onNudgePomodoroMinutes,
+                    onStartTimer = onStartFocusTimer,
+                    onPauseTimer = onPauseFocusTimer,
+                    onResumeTimer = onResumeFocusTimer,
+                    onResetTimer = onResetFocusTimer,
+                    onSessionCompleted = onFocusSessionCompleted,
+                    onOpenPomodoroSettings = onOpenPomodoroSettings,
+                    onSwitchTemplateNext = {
+                        lastSwipeDir = 1
+                        templateSwipeTick += 1
+                        onSwipeTemplate(1)
+                    }
                 )
             }
         }
 
-        // Whisper-quiet active Focus Timer pill ONLY shown on OTHER templates while Pomodoro runs (tap jumps back to Focus Studio!)
-        if (focusTimerRemainingMins != null && settings.template != LauncherTemplate.FOCUS_STUDIO) {
+        // Whisper-quiet active Focus Timer pill ONLY shown on NON-Pomodoro templates while timer runs
+        if (focusTimerRemainingMins != null && !settings.template.isPomodoro) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -618,33 +630,59 @@ private fun CoastlineNoirHome(
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-        if (favoriteApps.isNotEmpty()) {
-            Text(
-                text = clock.shortDateText,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
-                fontFamily = JakartaFontFamily,
-                fontSize = (14f * scale).sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.3.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
-            )
-        }
+        when (settings.homeFavoritesStyle) {
+            HomeFavoritesStyle.CLASSIC -> {
+                if (favoriteApps.isNotEmpty()) {
+                    Text(
+                        text = clock.shortDateText,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
+                        fontFamily = JakartaFontFamily,
+                        fontSize = (14f * scale).sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.3.sp,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
+                    )
+                }
 
-        FavoritesVerticalList(
-            favoriteApps = favoriteApps,
-            settings = settings,
-            nestedScrollConnection = nestedScrollConnection,
-            onLaunchApp = onLaunchApp,
-            onToggleFavorite = onToggleFavorite,
-            onMoveFavoriteByDelta = onMoveFavoriteByDelta,
-            onOpenReorderFavorites = onOpenReorderFavorites,
-            onToggleMindful = onToggleMindful,
-            onRenameApp = onRenameApp,
-            onHideApp = onHideApp,
-            onAppInfo = onAppInfo,
-            onUninstall = onUninstall,
-            modifier = Modifier.weight(1f)
-        )
+                FavoritesVerticalList(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    nestedScrollConnection = nestedScrollConnection,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HomeFavoritesStyle.DOTS -> {
+                Spacer(modifier = Modifier.weight(1f))
+                MinimalDotShortcutBar(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    dotColor = Color(0xFFF3F1EC),
+                    ringColor = Color.White.copy(alpha = 0.22f),
+                    accentColor = Color.White,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+            HomeFavoritesStyle.HIDDEN -> {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -851,40 +889,63 @@ private fun CrimsonCarbonHome(
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-        if (favoriteApps.isNotEmpty()) {
-            val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(
-                    if (settings.showAppIcons) 18.dp else 10.dp,
-                    Alignment.CenterHorizontally
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                dockApps.forEachIndexed { idx, app ->
-                    DockIconButton(
-                        app = app,
-                        showIcon = settings.showAppIcons,
-                        iconStyle = settings.iconStyle,
-                        fontPreset = settings.fontPreset,
-                        crimsonRing = true,
-                        isMindfulGuarded = app.packageName in settings.mindfulPackages,
-                        hasCustomName = app.packageName in settings.customAppLabels,
-                        onClick = { onLaunchApp(app) },
-                        onToggleFavorite = { onToggleFavorite(app.packageName) },
-                        onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
-                        onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
-                        onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
-                        onToggleMindful = { onToggleMindful(app.packageName) },
-                        onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
-                        onHideApp = { onHideApp(app.packageName) },
-                        onAppInfo = { onAppInfo(app.packageName) },
-                        onUninstall = { onUninstall(app.packageName) }
-                    )
+        when (settings.homeFavoritesStyle) {
+            HomeFavoritesStyle.DOTS -> {
+                MinimalDotShortcutBar(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    dotColor = Color(0xFFF5F3F0),
+                    ringColor = CrimsonRed.copy(alpha = 0.44f),
+                    accentColor = CrimsonRed,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+            HomeFavoritesStyle.CLASSIC -> {
+                if (favoriteApps.isNotEmpty()) {
+                    val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (settings.showAppIcons) 18.dp else 10.dp,
+                            Alignment.CenterHorizontally
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        dockApps.forEachIndexed { idx, app ->
+                            DockIconButton(
+                                app = app,
+                                showIcon = settings.showAppIcons,
+                                iconStyle = settings.iconStyle,
+                                fontPreset = settings.fontPreset,
+                                crimsonRing = true,
+                                isMindfulGuarded = app.packageName in settings.mindfulPackages,
+                                hasCustomName = app.packageName in settings.customAppLabels,
+                                onClick = { onLaunchApp(app) },
+                                onToggleFavorite = { onToggleFavorite(app.packageName) },
+                                onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                                onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                                onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
+                                onToggleMindful = { onToggleMindful(app.packageName) },
+                                onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
+                                onHideApp = { onHideApp(app.packageName) },
+                                onAppInfo = { onAppInfo(app.packageName) },
+                                onUninstall = { onUninstall(app.packageName) }
+                            )
+                        }
+                    }
                 }
             }
+            HomeFavoritesStyle.HIDDEN -> Unit
         }
     }
 }
@@ -1345,21 +1406,47 @@ private fun NoirSignalHome(
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-        FavoritesVerticalList(
-            favoriteApps = favoriteApps,
-            settings = settings,
-            nestedScrollConnection = nestedScrollConnection,
-            onLaunchApp = onLaunchApp,
-            onToggleFavorite = onToggleFavorite,
-            onMoveFavoriteByDelta = onMoveFavoriteByDelta,
-            onOpenReorderFavorites = onOpenReorderFavorites,
-            onToggleMindful = onToggleMindful,
-            onRenameApp = onRenameApp,
-            onHideApp = onHideApp,
-            onAppInfo = onAppInfo,
-            onUninstall = onUninstall,
-            modifier = Modifier.weight(1f)
-        )
+        when (settings.homeFavoritesStyle) {
+            HomeFavoritesStyle.CLASSIC -> {
+                FavoritesVerticalList(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    nestedScrollConnection = nestedScrollConnection,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HomeFavoritesStyle.DOTS -> {
+                Spacer(modifier = Modifier.weight(1f))
+                MinimalDotShortcutBar(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    dotColor = Color(0xFFF4F1EA),
+                    ringColor = SignalAmber.copy(alpha = 0.44f),
+                    accentColor = SignalAmber,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+            HomeFavoritesStyle.HIDDEN -> {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -1558,41 +1645,64 @@ private fun KyotoPaperHome(
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-        // Sleek Obsidian Lake Favorite Dock (sits cleanly over the pitch-black water reflection)
-        if (favoriteApps.isNotEmpty()) {
-            val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(
-                    if (settings.showAppIcons) 16.dp else 10.dp,
-                    Alignment.CenterHorizontally
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                dockApps.forEachIndexed { idx, app ->
-                    DockIconButton(
-                        app = app,
-                        showIcon = settings.showAppIcons,
-                        iconStyle = settings.iconStyle,
-                        fontPreset = settings.fontPreset,
-                        crimsonRing = false,
-                        isMindfulGuarded = app.packageName in settings.mindfulPackages,
-                        hasCustomName = app.packageName in settings.customAppLabels,
-                        onClick = { onLaunchApp(app) },
-                        onToggleFavorite = { onToggleFavorite(app.packageName) },
-                        onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
-                        onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
-                        onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
-                        onToggleMindful = { onToggleMindful(app.packageName) },
-                        onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
-                        onHideApp = { onHideApp(app.packageName) },
-                        onAppInfo = { onAppInfo(app.packageName) },
-                        onUninstall = { onUninstall(app.packageName) }
-                    )
+        // Sleek Obsidian Lake Favorite Shortcut Bar (sits cleanly over the pitch-black water reflection)
+        when (settings.homeFavoritesStyle) {
+            HomeFavoritesStyle.DOTS -> {
+                MinimalDotShortcutBar(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    dotColor = Color(0xFFF6F4F0),
+                    ringColor = Color.White.copy(alpha = 0.24f),
+                    accentColor = KyotoVermilion,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+            HomeFavoritesStyle.CLASSIC -> {
+                if (favoriteApps.isNotEmpty()) {
+                    val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            if (settings.showAppIcons) 16.dp else 10.dp,
+                            Alignment.CenterHorizontally
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        dockApps.forEachIndexed { idx, app ->
+                            DockIconButton(
+                                app = app,
+                                showIcon = settings.showAppIcons,
+                                iconStyle = settings.iconStyle,
+                                fontPreset = settings.fontPreset,
+                                crimsonRing = false,
+                                isMindfulGuarded = app.packageName in settings.mindfulPackages,
+                                hasCustomName = app.packageName in settings.customAppLabels,
+                                onClick = { onLaunchApp(app) },
+                                onToggleFavorite = { onToggleFavorite(app.packageName) },
+                                onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                                onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                                onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
+                                onToggleMindful = { onToggleMindful(app.packageName) },
+                                onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
+                                onHideApp = { onHideApp(app.packageName) },
+                                onAppInfo = { onAppInfo(app.packageName) },
+                                onUninstall = { onUninstall(app.packageName) }
+                            )
+                        }
+                    }
                 }
             }
+            HomeFavoritesStyle.HIDDEN -> Unit
         }
     }
 }
@@ -1853,48 +1963,71 @@ private fun ChronoNoirHome(
             )
         }
 
-        // Bottom Pinned Widget + Symmetrical Minimalist Platinum Dock
+        // Bottom Pinned Widget + Minimalist Platinum Shortcut Dots
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = 16.dp)
+                .padding(bottom = 14.dp)
         ) {
             PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-            if (favoriteApps.isNotEmpty()) {
-                val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        if (settings.showAppIcons) 16.dp else 10.dp,
-                        Alignment.CenterHorizontally
-                    ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    dockApps.forEachIndexed { idx, app ->
-                        DockIconButton(
-                            app = app,
-                            showIcon = settings.showAppIcons,
-                            iconStyle = settings.iconStyle,
-                            fontPreset = settings.fontPreset,
-                            crimsonRing = false,
-                            isMindfulGuarded = app.packageName in settings.mindfulPackages,
-                            hasCustomName = app.packageName in settings.customAppLabels,
-                            onClick = { onLaunchApp(app) },
-                            onToggleFavorite = { onToggleFavorite(app.packageName) },
-                            onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
-                            onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
-                            onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
-                            onToggleMindful = { onToggleMindful(app.packageName) },
-                            onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
-                            onHideApp = { onHideApp(app.packageName) },
-                            onAppInfo = { onAppInfo(app.packageName) },
-                            onUninstall = { onUninstall(app.packageName) }
-                        )
+            when (settings.homeFavoritesStyle) {
+                HomeFavoritesStyle.DOTS -> {
+                    MinimalDotShortcutBar(
+                        favoriteApps = favoriteApps,
+                        settings = settings,
+                        dotColor = Color(0xFFE8ECF2),
+                        ringColor = Color.White.copy(alpha = 0.22f),
+                        accentColor = ChronoRed,
+                        onLaunchApp = onLaunchApp,
+                        onToggleFavorite = onToggleFavorite,
+                        onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                        onOpenReorderFavorites = onOpenReorderFavorites,
+                        onToggleMindful = onToggleMindful,
+                        onRenameApp = onRenameApp,
+                        onHideApp = onHideApp,
+                        onAppInfo = onAppInfo,
+                        onUninstall = onUninstall
+                    )
+                }
+                HomeFavoritesStyle.CLASSIC -> {
+                    if (favoriteApps.isNotEmpty()) {
+                        val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                if (settings.showAppIcons) 16.dp else 10.dp,
+                                Alignment.CenterHorizontally
+                            ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            dockApps.forEachIndexed { idx, app ->
+                                DockIconButton(
+                                    app = app,
+                                    showIcon = settings.showAppIcons,
+                                    iconStyle = settings.iconStyle,
+                                    fontPreset = settings.fontPreset,
+                                    crimsonRing = false,
+                                    isMindfulGuarded = app.packageName in settings.mindfulPackages,
+                                    hasCustomName = app.packageName in settings.customAppLabels,
+                                    onClick = { onLaunchApp(app) },
+                                    onToggleFavorite = { onToggleFavorite(app.packageName) },
+                                    onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                                    onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                                    onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
+                                    onToggleMindful = { onToggleMindful(app.packageName) },
+                                    onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
+                                    onHideApp = { onHideApp(app.packageName) },
+                                    onAppInfo = { onAppInfo(app.packageName) },
+                                    onUninstall = { onUninstall(app.packageName) }
+                                )
+                            }
+                        }
                     }
                 }
+                HomeFavoritesStyle.HIDDEN -> Unit
             }
         }
     }
