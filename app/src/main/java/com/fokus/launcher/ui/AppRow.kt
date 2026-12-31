@@ -67,6 +67,9 @@ fun AppRow(
     externalEmphasis: Float = 0f,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    onOpenReorderFavorites: (() -> Unit)? = null,
     onToggleMindful: () -> Unit = {},
     onRenameApp: (String?) -> Unit = {},
     onHideApp: () -> Unit,
@@ -166,6 +169,33 @@ fun AppRow(
                 expanded = true,
                 onDismissRequest = { menuExpanded = false }
             ) {
+                if (onMoveUp != null) {
+                    DropdownMenuItem(
+                        text = { Text("Geser ke Atas ↑") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveUp()
+                        }
+                    )
+                }
+                if (onMoveDown != null) {
+                    DropdownMenuItem(
+                        text = { Text("Geser ke Bawah ↓") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveDown()
+                        }
+                    )
+                }
+                if (onOpenReorderFavorites != null) {
+                    DropdownMenuItem(
+                        text = { Text("Atur Urutan Favorit...") },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenReorderFavorites()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text(if (isFavorite) "Hapus dari Favorit" else "Sematkan ke Favorit") },
                     leadingIcon = {

@@ -102,6 +102,7 @@ private enum class SettingsPage(val title: String) {
 @Composable
 fun SettingsScreen(
     settings: LauncherSettings,
+    favoriteAppsCount: Int,
     hiddenApps: List<AppInfo>,
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
@@ -143,6 +144,7 @@ fun SettingsScreen(
     onBottomSwipeChange: (GestureAction) -> Unit,
     onSortFrequentChange: (Boolean) -> Unit,
     onResetLaunchCounts: () -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit,
     onPickWidget: () -> Unit,
@@ -279,11 +281,13 @@ fun SettingsScreen(
 
                 SettingsPage.WIDGETS_APPS -> WidgetsAppsSubPage(
                     settings = settings,
+                    favoriteAppsCount = favoriteAppsCount,
                     hiddenApps = hiddenApps,
                     mindfulApps = mindfulApps,
                     savedTodayCount = savedTodayCount,
                     onSortFrequentChange = onSortFrequentChange,
                     onResetLaunchCounts = onResetLaunchCounts,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onPickWidget = onPickWidget,
                     onRemoveWidget = onRemoveWidget,
                     onUnhideApp = onUnhideApp,
@@ -1313,11 +1317,13 @@ private fun GesturesSubPage(
 @Composable
 private fun WidgetsAppsSubPage(
     settings: LauncherSettings,
+    favoriteAppsCount: Int,
     hiddenApps: List<AppInfo>,
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
     onSortFrequentChange: (Boolean) -> Unit,
     onResetLaunchCounts: () -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onPickWidget: () -> Unit,
     onRemoveWidget: () -> Unit,
     onUnhideApp: (String) -> Unit,
@@ -1332,6 +1338,30 @@ private fun WidgetsAppsSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item { SectionLabel("FAVORIT LAYAR UTAMA ($favoriteAppsCount)") }
+
+        item {
+            SettingsCardContainer {
+                Text(
+                    text = "Ubah urutan aplikasi favorit di Home dengan seret (drag) atau panah. Kamu juga bisa langsung tekan lama aplikasi favorit di Home untuk geser posisinya.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onOpenReorderFavorites,
+                    enabled = favoriteAppsCount > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (favoriteAppsCount > 0) "Atur Urutan Favorit ($favoriteAppsCount App)"
+                        else "Belum Ada Aplikasi Favorit"
+                    )
+                }
+            }
+        }
 
         item { SectionLabel("APP DRAWER PINTAR") }
 
@@ -1412,7 +1442,7 @@ private fun WidgetsAppsSubPage(
                     onClick = onOpenFocusHub,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Buka Fokus Hub (Timer & Checklist)")
+                    Text("Buka Template Pomodoro (Focus Studio)")
                 }
             }
         }
@@ -1855,9 +1885,10 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
     LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
     LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
-    LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-    LauncherTemplate.KYOTO_MONOLITH -> R.drawable.bg_kyoto_monolith
-    LauncherTemplate.ECLIPSE_HORIZON -> R.drawable.bg_eclipse_horizon
+    LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
+    LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
+    LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
+    LauncherTemplate.FOCUS_STUDIO -> R.drawable.bg_focus_studio
 }
 
 @Composable

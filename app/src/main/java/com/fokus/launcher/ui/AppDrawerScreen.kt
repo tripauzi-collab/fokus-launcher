@@ -347,44 +347,6 @@ fun AppDrawerScreen(
                     .focusRequester(focusRequester)
             )
 
-            // Quick 1-tap Fokus Hub trigger (shows tiny active dot while Focus Timer is running!)
-            Box(
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onOpenFocusHub() },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .border(
-                            width = 1.8.dp,
-                            color = if (isFocusTimerActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.84f)
-                            },
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (isFocusTimerActive) 8.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isFocusTimerActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.84f)
-                                }
-                            )
-                    )
-                }
-            }
-
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_tune_clean),

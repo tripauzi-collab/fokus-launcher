@@ -79,6 +79,7 @@ import com.fokus.launcher.data.UpdateCheckResult
 import com.fokus.launcher.data.UpdateInfo
 import com.fokus.launcher.service.FokusAccessibilityService
 import com.fokus.launcher.ui.AppDrawerScreen
+import com.fokus.launcher.ui.FavoriteReorderOverlay
 import com.fokus.launcher.ui.FocusHubSheet
 import com.fokus.launcher.ui.HomeClockData
 import com.fokus.launcher.ui.HomeScreen
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
     private var showFocusHub by mutableStateOf(false)
     private var showQuickGoogle by mutableStateOf(false)
+    private var showReorderFavorites by mutableStateOf(false)
     private var pendingMindfulApp by mutableStateOf<AppInfo?>(null)
     private var scrubLetter by mutableStateOf<Char?>(null)
     private var scrubTick by mutableIntStateOf(0)
@@ -239,6 +241,9 @@ class MainActivity : ComponentActivity() {
                         pendingMindfulApp = null
                         preferences.recordMindfulSave(todayIsoString())
                     }
+                    showReorderFavorites -> {
+                        showReorderFavorites = false
+                    }
                     showQuickGoogle -> {
                         showQuickGoogle = false
                     }
@@ -287,7 +292,7 @@ class MainActivity : ComponentActivity() {
             val shouldHideNavBar = settings.hideNavBar && currentScreen != LauncherScreen.SETTINGS
             val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
                 settings.useBuiltInWallpaper &&
-                settings.template == LauncherTemplate.NORDIC_FOG
+                (settings.template == LauncherTemplate.NORDIC_FOG || settings.template == LauncherTemplate.KYOTO_PAPER)
 
             LaunchedEffect(shouldHideStatusBar, shouldHideNavBar, useDarkStatusBarIcons) {
                 applySystemBarAppearance(
@@ -312,7 +317,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Prevent edge overlay from colliding with Home swipe-up or Niagara Alphabet Rail
-            LaunchedEffect(currentScreen, showFocusHub, showQuickGoogle, isAccessibilityEnabled) {
+            LaunchedEffect(currentScreen, showFocusHub, showQuickGoogle, showReorderFavorites, isAccessibilityEnabled) {
                 syncEdgeSuppression()
             }
 
@@ -359,6 +364,7 @@ class MainActivity : ComponentActivity() {
 
             val todayIso = remember(nowMillis / 60_000L) { todayIsoString() }
             val savedTodayCount = if (settings.mindfulSavedDate == todayIso) settings.mindfulSavedCount else 0
+            val focusSessionsTodayCount = if (settings.focusSessionsDate == todayIso) settings.focusSessionsCount else 0
             val focusTimerRemainingMins = remember(nowMillis / 60_000L, settings.focusTimerEndMillis) {
                 val rem = settings.focusTimerEndMillis - nowMillis
                 if (rem > 0L) ((rem + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else null
@@ -416,6 +422,7 @@ class MainActivity : ComponentActivity() {
             val isHomeActive = currentScreen == LauncherScreen.HOME &&
                 !showFocusHub &&
                 !showQuickGoogle &&
+                !showReorderFavorites &&
                 pendingMindfulApp == null
             val homeAlpha by animateFloatAsState(
                 targetValue = if (isHomeActive) 1f else 0.22f,
@@ -438,9 +445,10 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
                             LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
-                            LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-                            LauncherTemplate.KYOTO_MONOLITH -> R.drawable.bg_kyoto_monolith
-                            LauncherTemplate.ECLIPSE_HORIZON -> R.drawable.bg_eclipse_horizon
+                            LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
+                            LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
+                            LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
+                            LauncherTemplate.FOCUS_STUDIO -> R.drawable.bg_focus_studio
                         }
                         Crossfade(
                             targetState = bgRes,
@@ -469,18 +477,48 @@ class MainActivity : ComponentActivity() {
                             clock = clock,
                             batteryPercent = batteryPercent,
                             focusTimerRemainingMins = focusTimerRemainingMins,
+                            focusSessionsTodayCount = focusSessionsTodayCount,
                             favoriteApps = favoriteApps,
                             settings = settings,
                             widgetView = currentWidgetView,
                             onLaunchApp = { requestLaunchApp(it) },
                             onToggleFavorite = { preferences.toggleFavorite(it) },
+                            onMoveFavoriteByDelta = { pkg, delta -> preferences.moveFavoriteByDelta(pkg, delta) },
+                            onOpenReorderFavorites = { showReorderFavorites = true },
                             onToggleMindful = { preferences.toggleMindfulPackage(it) },
                             onRenameApp = { pkg, name -> preferences.setCustomAppLabel(pkg, name) },
                             onHideApp = { preferences.setHidden(it, true) },
                             onAppInfo = { appRepository.openAppInfo(it) },
                             onUninstall = { appRepository.uninstallApp(it) },
                             onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
-                            onOpenFocusHub = { showFocusHub = true },
+                            onJumpToPomodoroTemplate = { preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO) },
+                            onSelectFocusDuration = { mins, isBrk ->
+                                preferences.selectFocusDuration(mins, isBrk)
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onStartFocusTimer = { mins, isBrk ->
+                                preferences.startFocusTimer(mins, isBrk)
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onPauseFocusTimer = {
+                                preferences.pauseFocusTimer()
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onResumeFocusTimer = {
+                                preferences.resumeFocusTimer()
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onResetFocusTimer = {
+                                preferences.stopFocusTimer()
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onFocusSessionCompleted = {
+                                preferences.recordFocusSessionCompleted(todayIso)
+                                nowMillis = System.currentTimeMillis()
+                            },
+                            onAddFocusTask = { preferences.addFocusTask(it) },
+                            onToggleFocusTask = { preferences.toggleFocusTask(it) },
+                            onDeleteFocusTask = { preferences.deleteFocusTask(it) },
                             onSwipeTemplate = { delta -> preferences.cycleTemplate(delta) },
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
@@ -531,7 +569,8 @@ class MainActivity : ComponentActivity() {
                                 onPlayStoreSearch = { openPlayStoreSearch(it) },
                                 onOpenFocusHub = {
                                     drawerAutoFocusSearch = false
-                                    showFocusHub = true
+                                    currentScreen = LauncherScreen.HOME
+                                    preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
                                 },
                                 onOpenSettings = {
                                     drawerAutoFocusSearch = false
@@ -557,6 +596,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             SettingsScreen(
                                 settings = settings,
+                                favoriteAppsCount = favoriteApps.size,
                                 hiddenApps = hiddenApps,
                                 mindfulApps = mindfulApps,
                                 savedTodayCount = savedTodayCount,
@@ -603,6 +643,7 @@ class MainActivity : ComponentActivity() {
                                 onBottomSwipeChange = { preferences.setBottomSwipeAction(it) },
                                 onSortFrequentChange = { preferences.setSortFrequentPerLetter(it) },
                                 onResetLaunchCounts = { preferences.resetAppLaunchCounts() },
+                                onOpenReorderFavorites = { showReorderFavorites = true },
                                 onOpenAccessibilitySettings = { openAccessibilitySettings() },
                                 onOpenSelfAppInfo = { appRepository.openAppInfo(packageName) },
                                 onPickWidget = { launchWidgetPicker() },
@@ -610,7 +651,10 @@ class MainActivity : ComponentActivity() {
                                 onUnhideApp = { preferences.setHidden(it, false) },
                                 onToggleMindfulApp = { preferences.toggleMindfulPackage(it) },
                                 onMindfulSecondsChange = { preferences.setMindfulPauseSeconds(it) },
-                                onOpenFocusHub = { showFocusHub = true },
+                                onOpenFocusHub = {
+                                    currentScreen = LauncherScreen.HOME
+                                    preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
+                                },
                                 onCheckUpdate = { checkForAppUpdate() },
                                 onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
                                 onOpenPlayStoreUpdate = { openPlayStoreListing() },
@@ -623,7 +667,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && !showQuickGoogle && pendingMindfulApp == null) {
+                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && !showQuickGoogle && !showReorderFavorites && pendingMindfulApp == null) {
                             // Right-hand Niagara Alphabet Rail (visible in Drawer, invisible on Home)
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
@@ -721,6 +765,23 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // Interactive Favorite Apps Reorder Panel (thumb drag-and-drop + 1-tap Up/Down arrows)
+                        AnimatedVisibility(
+                            visible = showReorderFavorites,
+                            enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 16 },
+                            exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 18 }
+                        ) {
+                            FavoriteReorderOverlay(
+                                favoriteApps = favoriteApps,
+                                settings = settings,
+                                onMoveFavorite = { from, to -> preferences.moveFavorite(from, to) },
+                                onRemoveFavorite = { preferences.toggleFavorite(it) },
+                                onDismiss = { showReorderFavorites = false }
+                            )
+                        }
+
                         // Mindful Breathing Pause Overlay ("Jeda Sadar") before launching guarded apps
                         val activeMindful = pendingMindfulApp
                         AnimatedVisibility(
@@ -797,7 +858,7 @@ class MainActivity : ComponentActivity() {
             val shouldHideNav = s.hideNavBar && currentScreen != LauncherScreen.SETTINGS
             val darkIcons = currentScreen == LauncherScreen.HOME &&
                 s.useBuiltInWallpaper &&
-                s.template == LauncherTemplate.NORDIC_FOG
+                (s.template == LauncherTemplate.NORDIC_FOG || s.template == LauncherTemplate.KYOTO_PAPER)
             val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
             val statusBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
             val navBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true
@@ -852,7 +913,7 @@ class MainActivity : ComponentActivity() {
 
     private fun syncEdgeSuppression() {
         val service = FokusAccessibilityService.instance ?: return
-        if (!isActivityResumed || showQuickGoogle || showFocusHub) {
+        if (!isActivityResumed || showQuickGoogle || showFocusHub || showReorderFavorites) {
             // Outside Fokus Launcher or while modal overlay is open: all 3 edges 100% active!
             service.setLauncherEdgeSuppression(
                 suppressLeft = false,
@@ -1001,6 +1062,7 @@ class MainActivity : ComponentActivity() {
         drawerAutoFocusSearch = false
         showFocusHub = false
         showQuickGoogle = false
+        showReorderFavorites = false
         pendingMindfulApp = null
         currentScreen = LauncherScreen.HOME
     }
@@ -1144,7 +1206,8 @@ class MainActivity : ComponentActivity() {
                 showQuickGoogle = true
             }
             GestureAction.OPEN_FOCUS_HUB -> {
-                showFocusHub = true
+                currentScreen = LauncherScreen.HOME
+                preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
             }
             GestureAction.EXPAND_NOTIFICATIONS -> expandNotificationPanel()
             GestureAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
@@ -1172,7 +1235,8 @@ class MainActivity : ComponentActivity() {
             }
             SpotlightCommandId.OPEN_FOCUS_HUB -> {
                 drawerAutoFocusSearch = false
-                showFocusHub = true
+                currentScreen = LauncherScreen.HOME
+                preferences.applyTemplate(LauncherTemplate.FOCUS_STUDIO)
             }
             SpotlightCommandId.OPEN_WIFI -> openSystemSettingsAction(Settings.ACTION_WIFI_SETTINGS)
             SpotlightCommandId.OPEN_BLUETOOTH -> openSystemSettingsAction(Settings.ACTION_BLUETOOTH_SETTINGS)

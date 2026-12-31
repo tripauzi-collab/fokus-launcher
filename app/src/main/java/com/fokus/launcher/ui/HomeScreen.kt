@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,7 +68,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -98,9 +103,13 @@ import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.ui.theme.DisplayBoldFontFamily
 import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.OswaldFontFamily
+import com.fokus.launcher.ui.theme.SoraFontFamily
+import com.fokus.launcher.ui.theme.SpaceGroteskFontFamily
 import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Immutable
 data class HomeClockData(
@@ -125,24 +134,39 @@ data class HomeClockData(
 
 private val CrimsonRed = Color(0xFFE53935)
 private val NordicInkBlack = Color(0xFF0A0A0C)
+private val SignalAmber = Color(0xFFE5A052)
+private val KyotoVermilion = Color(0xFFC93B2B)
+private val ChronoRed = Color(0xFFEF4444)
 
 @Composable
 fun HomeScreen(
     clock: HomeClockData,
     batteryPercent: Int,
     focusTimerRemainingMins: Int?,
+    focusSessionsTodayCount: Int,
     favoriteApps: List<AppInfo>,
     settings: LauncherSettings,
     widgetView: AppWidgetHostView?,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenFocusHub: () -> Unit,
+    onJumpToPomodoroTemplate: () -> Unit,
+    onSelectFocusDuration: (Int, Boolean) -> Unit,
+    onStartFocusTimer: (Int, Boolean) -> Unit,
+    onPauseFocusTimer: () -> Unit,
+    onResumeFocusTimer: () -> Unit,
+    onResetFocusTimer: () -> Unit,
+    onFocusSessionCompleted: () -> Unit,
+    onAddFocusTask: (String) -> Unit,
+    onToggleFocusTask: (String) -> Unit,
+    onDeleteFocusTask: (String) -> Unit,
     onSwipeTemplate: (Int) -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -359,6 +383,8 @@ fun HomeScreen(
                     nestedScrollConnection = homeNestedScroll,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onToggleMindful = onToggleMindful,
                     onRenameApp = onRenameApp,
                     onHideApp = onHideApp,
@@ -374,6 +400,8 @@ fun HomeScreen(
                     widgetView = widgetView,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onToggleMindful = onToggleMindful,
                     onRenameApp = onRenameApp,
                     onHideApp = onHideApp,
@@ -390,7 +418,7 @@ fun HomeScreen(
                     onMediaNext = onMediaNext
                 )
 
-                LauncherTemplate.OBSIDIAN_PEAK -> ObsidianPeakHome(
+                LauncherTemplate.NOIR_SIGNAL -> NoirSignalHome(
                     clock = clock,
                     batteryPercent = batteryPercent,
                     favoriteApps = favoriteApps,
@@ -399,6 +427,8 @@ fun HomeScreen(
                     nestedScrollConnection = homeNestedScroll,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onToggleMindful = onToggleMindful,
                     onRenameApp = onRenameApp,
                     onHideApp = onHideApp,
@@ -406,15 +436,16 @@ fun HomeScreen(
                     onUninstall = onUninstall
                 )
 
-                LauncherTemplate.KYOTO_MONOLITH -> KyotoMonolithHome(
+                LauncherTemplate.KYOTO_PAPER -> KyotoPaperHome(
                     clock = clock,
                     batteryPercent = batteryPercent,
                     favoriteApps = favoriteApps,
                     settings = settings,
                     widgetView = widgetView,
-                    nestedScrollConnection = homeNestedScroll,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onToggleMindful = onToggleMindful,
                     onRenameApp = onRenameApp,
                     onHideApp = onHideApp,
@@ -422,15 +453,42 @@ fun HomeScreen(
                     onUninstall = onUninstall
                 )
 
-                LauncherTemplate.ECLIPSE_HORIZON -> EclipseHorizonHome(
+                LauncherTemplate.CHRONO_NOIR -> ChronoNoirHome(
                     clock = clock,
                     batteryPercent = batteryPercent,
                     favoriteApps = favoriteApps,
                     settings = settings,
                     widgetView = widgetView,
-                    nestedScrollConnection = homeNestedScroll,
                     onLaunchApp = onLaunchApp,
                     onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+
+                LauncherTemplate.FOCUS_STUDIO -> FocusStudioHome(
+                    clock = clock,
+                    sessionsTodayCount = focusSessionsTodayCount,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onSelectDuration = onSelectFocusDuration,
+                    onStartTimer = onStartFocusTimer,
+                    onPauseTimer = onPauseFocusTimer,
+                    onResumeTimer = onResumeFocusTimer,
+                    onResetTimer = onResetFocusTimer,
+                    onSessionCompleted = onFocusSessionCompleted,
+                    onAddTask = onAddFocusTask,
+                    onToggleTask = onToggleFocusTask,
+                    onDeleteTask = onDeleteFocusTask,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
                     onToggleMindful = onToggleMindful,
                     onRenameApp = onRenameApp,
                     onHideApp = onHideApp,
@@ -440,8 +498,8 @@ fun HomeScreen(
             }
         }
 
-        // Whisper-quiet active Focus Timer pill ONLY shown while user actively runs a Pomodoro session
-        if (focusTimerRemainingMins != null) {
+        // Whisper-quiet active Focus Timer pill ONLY shown on OTHER templates while Pomodoro runs (tap jumps back to Focus Studio!)
+        if (focusTimerRemainingMins != null && settings.template != LauncherTemplate.FOCUS_STUDIO) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -449,7 +507,7 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xFF0A0B0F).copy(alpha = 0.78f))
                     .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
-                    .clickable { onOpenFocusHub() }
+                    .clickable { onJumpToPomodoroTemplate() }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -458,7 +516,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(Color(0xFF6EE7B7))
                 )
                 Text(
                     text = "FOKUS • ${focusTimerRemainingMins}m",
@@ -533,6 +591,8 @@ private fun CoastlineNoirHome(
     nestedScrollConnection: NestedScrollConnection,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
@@ -574,6 +634,8 @@ private fun CoastlineNoirHome(
             nestedScrollConnection = nestedScrollConnection,
             onLaunchApp = onLaunchApp,
             onToggleFavorite = onToggleFavorite,
+            onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+            onOpenReorderFavorites = onOpenReorderFavorites,
             onToggleMindful = onToggleMindful,
             onRenameApp = onRenameApp,
             onHideApp = onHideApp,
@@ -596,6 +658,8 @@ private fun CrimsonCarbonHome(
     widgetView: AppWidgetHostView?,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
@@ -786,6 +850,7 @@ private fun CrimsonCarbonHome(
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
         if (favoriteApps.isNotEmpty()) {
+            val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -796,7 +861,7 @@ private fun CrimsonCarbonHome(
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                favoriteApps.take(if (settings.showAppIcons) 5 else 4).forEach { app ->
+                dockApps.forEachIndexed { idx, app ->
                     DockIconButton(
                         app = app,
                         showIcon = settings.showAppIcons,
@@ -807,6 +872,9 @@ private fun CrimsonCarbonHome(
                         hasCustomName = app.packageName in settings.customAppLabels,
                         onClick = { onLaunchApp(app) },
                         onToggleFavorite = { onToggleFavorite(app.packageName) },
+                        onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                        onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                        onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
                         onToggleMindful = { onToggleMindful(app.packageName) },
                         onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
                         onHideApp = { onHideApp(app.packageName) },
@@ -1016,10 +1084,11 @@ private fun NordicFogHome(
 }
 
 /* =========================================================================
- * TEMPLATE 4: OBSIDIAN PEAK — Swiss Bold-Thin Split Clock + Clean List (no hint text)
+ * TEMPLATE 4: NOIR SIGNAL — Swiss Brutalist Solid+Hollow Poster + Amber Precision Gauge
+ * Monumental solid HH + offset hollow MM + rotated vertical weekday + ribbed dark aluminum wave
  * ========================================================================= */
 @Composable
-private fun ObsidianPeakHome(
+private fun NoirSignalHome(
     clock: HomeClockData,
     batteryPercent: Int,
     favoriteApps: List<AppInfo>,
@@ -1028,125 +1097,38 @@ private fun ObsidianPeakHome(
     nestedScrollConnection: NestedScrollConnection,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.heroScale
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = 26.dp, end = 24.dp, top = 26.dp, bottom = 18.dp)
-    ) {
-        Text(
-            text = clock.greetingText.uppercase(),
-            color = Color.White.copy(alpha = 0.56f),
-            fontFamily = JakartaFontFamily,
-            fontSize = (11.5f * scale).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.6.sp
-        )
+    val s = settings.heroScale.coerceIn(0.84f, 1.30f)
+    val density = LocalDensity.current
+    val strokePx = remember(density) { with(density) { 2.1.dp.toPx() } }
+    val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
+    val yearText = clock.fullDateSubText.substringAfterLast(" ").ifBlank { "2026" }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = clock.hourText,
-                color = Color.White,
-                fontFamily = OswaldFontFamily,
-                fontSize = (88f * scale).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (86f * scale).sp
-            )
-            Text(
-                text = ":",
-                color = Color.White.copy(alpha = 0.42f),
-                fontFamily = OswaldFontFamily,
-                fontSize = (76f * scale).sp,
-                fontWeight = FontWeight.Light,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
-            )
-            Text(
-                text = clock.minuteText,
-                color = Color.White.copy(alpha = 0.84f),
-                fontFamily = OswaldFontFamily,
-                fontSize = (88f * scale).sp,
-                fontWeight = FontWeight.Light,
-                lineHeight = (86f * scale).sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = "${clock.weekdayFullText.uppercase()}  •  ${clock.dayPaddedText} ${clock.monthShortText.uppercase()}  •  $batteryPercent%",
-            color = Color.White.copy(alpha = 0.72f),
-            fontFamily = JakartaFontFamily,
-            fontSize = (12.5f * scale).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.8.sp
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier
-                .width(64.dp)
-                .height(1.5.dp)
-                .background(Color.White.copy(alpha = 0.35f))
-        )
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        PinnedAndroidWidgetSlot(widgetView = widgetView)
-
-        FavoritesVerticalList(
-            favoriteApps = favoriteApps,
-            settings = settings,
-            nestedScrollConnection = nestedScrollConnection,
-            onLaunchApp = onLaunchApp,
-            onToggleFavorite = onToggleFavorite,
-            onToggleMindful = onToggleMindful,
-            onRenameApp = onRenameApp,
-            onHideApp = onHideApp,
-            onAppInfo = onAppInfo,
-            onUninstall = onUninstall,
-            modifier = Modifier.weight(1f)
+    val hollowMinuteStyle = remember(s, strokePx) {
+        TextStyle(
+            color = Color.White.copy(alpha = 0.94f),
+            fontFamily = OswaldFontFamily,
+            fontSize = (118f * s).sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (104f * s).sp,
+            letterSpacing = (-2).sp,
+            drawStyle = Stroke(width = strokePx, join = StrokeJoin.Round)
         )
     }
-}
-
-/* =========================================================================
- * TEMPLATE 5: KYOTO MONOLITH — Tadao Ando Brutalist Concrete + Architectural Index Editorial
- * Monochrome concrete shadow + diagonal light beam + crisp asymmetric Swiss-Japanese layout
- * ========================================================================= */
-@Composable
-private fun KyotoMonolithHome(
-    clock: HomeClockData,
-    batteryPercent: Int,
-    favoriteApps: List<AppInfo>,
-    settings: LauncherSettings,
-    widgetView: AppWidgetHostView?,
-    nestedScrollConnection: NestedScrollConnection,
-    onLaunchApp: (AppInfo) -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    onToggleMindful: (String) -> Unit,
-    onRenameApp: (String, String?) -> Unit,
-    onHideApp: (String) -> Unit,
-    onAppInfo: (String) -> Unit,
-    onUninstall: (String) -> Unit
-) {
-    val scale = settings.heroScale
-    val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 26.dp, end = 24.dp, top = 22.dp, bottom = 18.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 18.dp)
     ) {
-        // Architectural index header bar
+        // Technical Swiss Masthead Bar: Solid Amber Date Pill + 10-Segment Battery Tick Meter
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1154,93 +1136,208 @@ private fun KyotoMonolithHome(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "NO.${clock.dayPaddedText}",
-                    color = Color.White.copy(alpha = 0.90f),
-                    fontFamily = DisplayBoldFontFamily,
-                    fontSize = (12f * scale.coerceIn(0.85f, 1.2f)).sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp
-                )
                 Box(
                     modifier = Modifier
-                        .width(20.dp)
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.42f))
-                )
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(SignalAmber)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${clock.weekdayShortText.uppercase()} ${clock.dayPaddedText}",
+                        color = Color(0xFF0A0A0C),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp
+                    )
+                }
                 Text(
-                    text = "${clock.monthShortText.uppercase()} ${clock.weekdayShortText.uppercase()}",
-                    color = Color.White.copy(alpha = 0.64f),
-                    fontFamily = JakartaFontFamily,
-                    fontSize = (11f * scale.coerceIn(0.85f, 1.2f)).sp,
+                    text = "${clock.monthShortText.uppercase()} $yearText",
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.8.sp
+                    letterSpacing = 2.0.sp
                 )
             }
 
-            Text(
-                text = "$locationLabel • $batteryPercent%",
-                color = Color.White.copy(alpha = 0.56f),
-                fontFamily = JakartaFontFamily,
-                fontSize = (10.5f * scale.coerceIn(0.85f, 1.2f)).sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 1.4.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(10.dp)
+                ) {
+                    val segments = 10
+                    val gap = 2.4.dp.toPx()
+                    val segW = (size.width - gap * (segments - 1)) / segments
+                    val filled = ((batteryPercent.coerceIn(0, 100) + 5) / 10).coerceIn(1, segments)
+                    for (i in 0 until segments) {
+                        val x = i * (segW + gap)
+                        val barColor = when {
+                            i == filled - 1 -> SignalAmber
+                            i < filled -> Color.White.copy(alpha = 0.84f)
+                            else -> Color.White.copy(alpha = 0.18f)
+                        }
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(x, 0f),
+                            size = Size(segW, size.height),
+                            cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
+                        )
+                    }
+                }
+                Text(
+                    text = "$batteryPercent%",
+                    color = Color.White.copy(alpha = 0.74f),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // Crisp architectural split clock with diagonal slash separator
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Balanced 2-Column Poster Monument: Solid HH + Offset Hollow MM | Vertical Rotated Day + Amber Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = clock.hourText,
+                    color = Color.White,
+                    fontFamily = OswaldFontFamily,
+                    fontSize = (118f * s).sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = (104f * s).sp,
+                    letterSpacing = (-2).sp
+                )
+                Text(
+                    text = clock.minuteText,
+                    style = hollowMinuteStyle,
+                    modifier = Modifier.padding(start = 26.dp)
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(end = 2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(34.dp)
+                        .background(SignalAmber)
+                )
+                Box(
+                    modifier = Modifier
+                        .verticalLayout()
+                        .rotate(-90f)
+                ) {
+                    Text(
+                        text = clock.weekdayFullText.uppercase(),
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontFamily = DisplayBoldFontFamily,
+                        fontSize = (17.5f * s).coerceIn(14f, 22f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 4.0.sp,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(SignalAmber)
+                )
+                Box(
+                    modifier = Modifier
+                        .verticalLayout()
+                        .rotate(-90f)
+                ) {
+                    Text(
+                        text = locationLabel,
+                        color = Color.White.copy(alpha = 0.50f),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.4.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Architectural Registration Crosshair Rule
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(
-                text = clock.hourText,
-                color = Color.White,
-                fontFamily = OswaldFontFamily,
-                fontSize = (84f * scale).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (82f * scale).sp
+                text = "+",
+                color = SignalAmber,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(0.8.dp)
+                    .background(Color.White.copy(alpha = 0.22f))
             )
             Text(
-                text = "/",
-                color = Color.White.copy(alpha = 0.34f),
-                fontFamily = OswaldFontFamily,
-                fontSize = (64f * scale).sp,
-                fontWeight = FontWeight.Light,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            Text(
-                text = clock.minuteText,
-                color = Color.White.copy(alpha = 0.80f),
-                fontFamily = OswaldFontFamily,
-                fontSize = (84f * scale).sp,
-                fontWeight = FontWeight.Light,
-                lineHeight = (82f * scale).sp
+                text = "+",
+                color = SignalAmber,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = "${clock.weekdayFullText.uppercase()}  —  ${clock.fullDateSubText.uppercase()}",
-            color = Color.White.copy(alpha = 0.68f),
-            fontFamily = JakartaFontFamily,
-            fontSize = (11.5f * scale).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.0.sp
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Box(
+        Row(
             modifier = Modifier
-                .width(52.dp)
-                .height(1.4.dp)
-                .background(Color.White.copy(alpha = 0.42f))
-        )
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = clock.greetingText.uppercase(),
+                color = Color.White.copy(alpha = 0.64f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.8.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = clock.fullDateSubText.uppercase(),
+                color = Color.White.copy(alpha = 0.46f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.2.sp,
+                maxLines = 1
+            )
+        }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
@@ -1250,6 +1347,8 @@ private fun KyotoMonolithHome(
             nestedScrollConnection = nestedScrollConnection,
             onLaunchApp = onLaunchApp,
             onToggleFavorite = onToggleFavorite,
+            onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+            onOpenReorderFavorites = onOpenReorderFavorites,
             onToggleMindful = onToggleMindful,
             onRenameApp = onRenameApp,
             onHideApp = onHideApp,
@@ -1261,99 +1360,539 @@ private fun KyotoMonolithHome(
 }
 
 /* =========================================================================
- * TEMPLATE 6: ECLIPSE HORIZON — Leica Monochrome Solar Eclipse on True Pitch-Black AMOLED
- * Left-anchored stacked sculptural clock leaves the upper-right corona 100% unobstructed
+ * TEMPLATE 5: KYOTO PAPER — Gallery Japanese Sumi-e Light-to-Dark Editorial Poster
+ * Oversized ink magazine date + vermilion hanko stamp + solid black time capsule + 24h sun ruler
+ * Leaves the misty cedar mountains 100% unobstructed; favorite dock floats over obsidian lake
  * ========================================================================= */
 @Composable
-private fun EclipseHorizonHome(
+private fun KyotoPaperHome(
     clock: HomeClockData,
     batteryPercent: Int,
     favoriteApps: List<AppInfo>,
     settings: LauncherSettings,
     widgetView: AppWidgetHostView?,
-    nestedScrollConnection: NestedScrollConnection,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val scale = settings.heroScale
+    val s = settings.heroScale.coerceIn(0.84f, 1.24f)
+    val ink = Color(0xFF0C0D10)
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
+    val yearText = clock.fullDateSubText.substringAfterLast(" ").ifBlank { "2026" }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = 28.dp, end = 24.dp, top = 28.dp, bottom = 18.dp)
+            .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
-        Text(
-            text = "${clock.weekdayFullText.uppercase()}  /  ${clock.dayPaddedText} ${clock.monthShortText.uppercase()}",
-            color = Color.White.copy(alpha = 0.56f),
-            fontFamily = JakartaFontFamily,
-            fontSize = (11f * scale).sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 2.4.sp
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Stacked sculptural bold-over-light clock anchored left of the eclipse corona
-        Text(
-            text = clock.hourText,
-            color = Color.White,
-            fontFamily = OswaldFontFamily,
-            fontSize = (94f * scale).sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = (86f * scale).sp
-        )
-        Text(
-            text = clock.minuteText,
-            color = Color.White.copy(alpha = 0.72f),
-            fontFamily = OswaldFontFamily,
-            fontSize = (94f * scale).sp,
-            fontWeight = FontWeight.Light,
-            lineHeight = (86f * scale).sp
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Box(
+        // Upper Alabaster Mist Editorial Masthead (high-contrast deep sumi ink)
+        Row(
             modifier = Modifier
-                .width(42.dp)
-                .height(1.2.dp)
-                .background(Color.White.copy(alpha = 0.36f))
-        )
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = clock.dayPaddedText,
+                color = ink,
+                fontFamily = SoraFontFamily,
+                fontSize = (108f * s).sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-5).sp,
+                lineHeight = (96f * s).sp
+            )
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.width(16.dp))
 
-        Text(
-            text = "$locationLabel  •  $batteryPercent%",
-            color = Color.White.copy(alpha = 0.58f),
-            fontFamily = JakartaFontFamily,
-            fontSize = (11f * scale).sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 2.0.sp
-        )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(KyotoVermilion)
+                    )
+                    Text(
+                        text = clock.weekdayFullText.uppercase(),
+                        color = ink,
+                        fontFamily = DisplayBoldFontFamily,
+                        fontSize = (15.5f * s).coerceIn(13f, 20f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.4.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-        Spacer(modifier = Modifier.height(24.dp))
+                Text(
+                    text = "${clock.monthFullText.uppercase()} $yearText",
+                    color = ink.copy(alpha = 0.62f),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (11f * s).coerceIn(10f, 14f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 2.0.sp,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+
+                Spacer(modifier = Modifier.height(11.dp))
+
+                // Solid Ink-Black Editorial Time Capsule
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ink)
+                        .padding(horizontal = 13.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = clock.timeSubText,
+                        color = Color(0xFFF6F4F0),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = (20f * s).coerceIn(16.5f, 26f).sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.8.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Architectural 24-Hour Precision Sun Timeline with Vermilion Live Needle
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+        ) {
+            val baseY = size.height * 0.80f
+            drawLine(
+                color = ink.copy(alpha = 0.30f),
+                start = Offset(0f, baseY),
+                end = Offset(size.width, baseY),
+                strokeWidth = 1.dp.toPx()
+            )
+            for (h in 0..24) {
+                val x = (h / 24f) * size.width
+                val isMajor = h % 6 == 0
+                val tickH = if (isMajor) 12.dp.toPx() else 5.5.dp.toPx()
+                drawLine(
+                    color = if (isMajor) ink.copy(alpha = 0.78f) else ink.copy(alpha = 0.32f),
+                    start = Offset(x, baseY - tickH),
+                    end = Offset(x, baseY),
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.9.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+            val needleX = (size.width * clock.dayProgressFraction)
+                .coerceIn(4.dp.toPx(), size.width - 4.dp.toPx())
+            drawLine(
+                color = KyotoVermilion,
+                start = Offset(needleX, 5.dp.toPx()),
+                end = Offset(needleX, baseY + 2.dp.toPx()),
+                strokeWidth = 2.2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = KyotoVermilion,
+                radius = 3.8.dp.toPx(),
+                center = Offset(needleX, 4.dp.toPx())
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("00", "06", "12", "18", "24").forEach { mark ->
+                Text(
+                    text = mark,
+                    color = ink.copy(alpha = 0.52f),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = locationLabel,
+                color = ink.copy(alpha = 0.60f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.2.sp
+            )
+            Text(
+                text = "BATT $batteryPercent%",
+                color = ink.copy(alpha = 0.60f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp
+            )
+        }
+
+        // Unobstructed misty Japanese mountain gallery breathing zone
+        Spacer(modifier = Modifier.weight(1f))
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
 
-        FavoritesVerticalList(
-            favoriteApps = favoriteApps,
-            settings = settings,
-            nestedScrollConnection = nestedScrollConnection,
-            onLaunchApp = onLaunchApp,
-            onToggleFavorite = onToggleFavorite,
-            onToggleMindful = onToggleMindful,
-            onRenameApp = onRenameApp,
-            onHideApp = onHideApp,
-            onAppInfo = onAppInfo,
-            onUninstall = onUninstall,
-            modifier = Modifier.weight(1f)
-        )
+        // Sleek Obsidian Lake Favorite Dock (sits cleanly over the pitch-black water reflection)
+        if (favoriteApps.isNotEmpty()) {
+            val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (settings.showAppIcons) 16.dp else 10.dp,
+                    Alignment.CenterHorizontally
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                dockApps.forEachIndexed { idx, app ->
+                    DockIconButton(
+                        app = app,
+                        showIcon = settings.showAppIcons,
+                        iconStyle = settings.iconStyle,
+                        fontPreset = settings.fontPreset,
+                        crimsonRing = false,
+                        isMindfulGuarded = app.packageName in settings.mindfulPackages,
+                        hasCustomName = app.packageName in settings.customAppLabels,
+                        onClick = { onLaunchApp(app) },
+                        onToggleFavorite = { onToggleFavorite(app.packageName) },
+                        onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                        onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                        onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
+                        onToggleMindful = { onToggleMindful(app.packageName) },
+                        onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
+                        onHideApp = { onHideApp(app.packageName) },
+                        onAppInfo = { onAppInfo(app.packageName) },
+                        onUninstall = { onUninstall(app.packageName) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/* =========================================================================
+ * TEMPLATE 6: CHRONO NOIR — Bauhaus / Nomos Minimalist Titanium Chronograph
+ * Aligned dead-center with the spun-titanium sunburst (y = 37%), 0% idle CPU/GPU static Canvas
+ * ========================================================================= */
+@Composable
+private fun ChronoNoirHome(
+    clock: HomeClockData,
+    batteryPercent: Int,
+    favoriteApps: List<AppInfo>,
+    settings: LauncherSettings,
+    widgetView: AppWidgetHostView?,
+    onLaunchApp: (AppInfo) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
+    onToggleMindful: (String) -> Unit,
+    onRenameApp: (String, String?) -> Unit,
+    onHideApp: (String) -> Unit,
+    onAppInfo: (String) -> Unit,
+    onUninstall: (String) -> Unit
+) {
+    val s = settings.heroScale.coerceIn(0.84f, 1.24f)
+    val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
+    val hourInt = clock.hourText.toIntOrNull() ?: 12
+    val minuteInt = clock.minuteText.toIntOrNull() ?: 0
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp)
+    ) {
+        val dialSize = (232f * s).coerceIn(198f, 266f).dp
+        val dialTopOffset = (maxHeight * 0.37f - dialSize / 2f).coerceAtLeast(88.dp)
+
+        // Centered Watchmaker Signature Header
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 20.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.5.dp)
+                        .clip(CircleShape)
+                        .background(ChronoRed)
+                )
+                Text(
+                    text = clock.weekdayFullText.uppercase(),
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontFamily = DisplayBoldFontFamily,
+                    fontSize = (13.5f * s).coerceIn(12f, 17f).sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 4.6.sp
+                )
+            }
+            Text(
+                text = "${clock.dayPaddedText} ${clock.monthFullText.uppercase()}  •  $locationLabel",
+                color = Color.White.copy(alpha = 0.46f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 2.4.sp,
+                modifier = Modifier.padding(top = 5.dp)
+            )
+        }
+
+        // Monumental Static Vector Bauhaus Chronograph Dial (aligned with spun-titanium sunburst!)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = dialTopOffset)
+                .size(dialSize),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val radius = size.minDimension / 2f - 5.dp.toPx()
+
+                // Outer bezel hairline
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.14f),
+                    radius = radius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+
+                // Live Battery Power-Reserve Arc around bezel
+                val battFraction = batteryPercent.coerceIn(0, 100) / 100f
+                val sweepDeg = battFraction * 360f
+                drawArc(
+                    color = Color.White.copy(alpha = 0.48f),
+                    startAngle = -90f,
+                    sweepAngle = sweepDeg,
+                    useCenter = false,
+                    topLeft = Offset(cx - radius, cy - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+                val arcTipRad = Math.toRadians(-90.0 + sweepDeg)
+                drawCircle(
+                    color = ChronoRed,
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(
+                        cx + (radius * cos(arcTipRad)).toFloat(),
+                        cy + (radius * sin(arcTipRad)).toFloat()
+                    )
+                )
+
+                // 60 Precision Dial Indices (double-baton at 12, bold cardinals at 3/6/9)
+                for (i in 0 until 60) {
+                    val deg = i * 6.0 - 90.0
+                    val rad = Math.toRadians(deg)
+                    val cosA = cos(rad).toFloat()
+                    val sinA = sin(rad).toFloat()
+
+                    if (i == 0) {
+                        val perpOffset = 2.6.dp.toPx()
+                        val inner = radius * 0.80f
+                        val outer = radius * 0.93f
+                        for (sign in listOf(-1f, 1f)) {
+                            val ox = -sinA * perpOffset * sign
+                            val oy = cosA * perpOffset * sign
+                            drawLine(
+                                color = Color.White,
+                                start = Offset(cx + cosA * inner + ox, cy + sinA * inner + oy),
+                                end = Offset(cx + cosA * outer + ox, cy + sinA * outer + oy),
+                                strokeWidth = 1.9.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    } else if (i % 15 == 0) {
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(cx + cosA * radius * 0.81f, cy + sinA * radius * 0.81f),
+                            end = Offset(cx + cosA * radius * 0.93f, cy + sinA * radius * 0.93f),
+                            strokeWidth = 2.3.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    } else if (i % 5 == 0) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.80f),
+                            start = Offset(cx + cosA * radius * 0.85f, cy + sinA * radius * 0.85f),
+                            end = Offset(cx + cosA * radius * 0.93f, cy + sinA * radius * 0.93f),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.24f),
+                            start = Offset(cx + cosA * radius * 0.895f, cy + sinA * radius * 0.895f),
+                            end = Offset(cx + cosA * radius * 0.93f, cy + sinA * radius * 0.93f),
+                            strokeWidth = 0.9.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                // Subtle inner horological chapter ring
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.08f),
+                    radius = radius * 0.58f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 0.7.dp.toPx())
+                )
+
+                // Sculpted Bauhaus Hour & Minute Hands (redraws cleanly once per minute)
+                val hour12 = (hourInt % 12) + (minuteInt / 60f)
+                val hourRad = Math.toRadians((hour12 * 30.0) - 90.0)
+                val minRad = Math.toRadians((minuteInt * 6.0) - 90.0)
+
+                val hCos = cos(hourRad).toFloat()
+                val hSin = sin(hourRad).toFloat()
+                drawLine(
+                    color = Color.White,
+                    start = Offset(cx - hCos * radius * 0.11f, cy - hSin * radius * 0.11f),
+                    end = Offset(cx + hCos * radius * 0.50f, cy + hSin * radius * 0.50f),
+                    strokeWidth = 4.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                val mCos = cos(minRad).toFloat()
+                val mSin = sin(minRad).toFloat()
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f),
+                    start = Offset(cx - mCos * radius * 0.15f, cy - mSin * radius * 0.15f),
+                    end = Offset(cx + mCos * radius * 0.75f, cy + mSin * radius * 0.75f),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // Center titanium pinion + Swiss signal-red jewel cap
+                drawCircle(
+                    color = Color.White,
+                    radius = 5.4.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    color = ChronoRed,
+                    radius = 3.1.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+            }
+
+            // Recessed 6 o'clock Date Window Aperture
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = dialSize * 0.21f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0A0B0E).copy(alpha = 0.86f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = clock.dayPaddedText,
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.0.sp
+                )
+            }
+        }
+
+        // Symmetrical Tabular Digital Companion + Power Reserve Readout below the dial
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = dialTopOffset + dialSize + 24.dp)
+        ) {
+            Text(
+                text = "${clock.hourText} : ${clock.minuteText}",
+                color = Color.White,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = (40f * s).coerceIn(32f, 48f).sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 4.5.sp
+            )
+            Text(
+                text = "POWER RESERVE  $batteryPercent%",
+                color = Color.White.copy(alpha = 0.46f),
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.6.sp,
+                modifier = Modifier.padding(top = 5.dp)
+            )
+        }
+
+        // Bottom Pinned Widget + Symmetrical Minimalist Platinum Dock
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+        ) {
+            PinnedAndroidWidgetSlot(widgetView = widgetView)
+
+            if (favoriteApps.isNotEmpty()) {
+                val dockApps = favoriteApps.take(if (settings.showAppIcons) 5 else 4)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        if (settings.showAppIcons) 16.dp else 10.dp,
+                        Alignment.CenterHorizontally
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dockApps.forEachIndexed { idx, app ->
+                        DockIconButton(
+                            app = app,
+                            showIcon = settings.showAppIcons,
+                            iconStyle = settings.iconStyle,
+                            fontPreset = settings.fontPreset,
+                            crimsonRing = false,
+                            isMindfulGuarded = app.packageName in settings.mindfulPackages,
+                            hasCustomName = app.packageName in settings.customAppLabels,
+                            onClick = { onLaunchApp(app) },
+                            onToggleFavorite = { onToggleFavorite(app.packageName) },
+                            onMoveLeft = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                            onMoveRight = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                            onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
+                            onToggleMindful = { onToggleMindful(app.packageName) },
+                            onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
+                            onHideApp = { onHideApp(app.packageName) },
+                            onAppInfo = { onAppInfo(app.packageName) },
+                            onUninstall = { onUninstall(app.packageName) }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1364,6 +1903,8 @@ private fun FavoritesVerticalList(
     nestedScrollConnection: NestedScrollConnection,
     onLaunchApp: (AppInfo) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onMoveFavoriteByDelta: (String, Int) -> Unit,
+    onOpenReorderFavorites: () -> Unit,
     onToggleMindful: (String) -> Unit,
     onRenameApp: (String, String?) -> Unit,
     onHideApp: (String) -> Unit,
@@ -1383,11 +1924,11 @@ private fun FavoritesVerticalList(
             .nestedScroll(nestedScrollConnection),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        items(
+        itemsIndexed(
             items = favoriteApps,
-            key = { it.id },
-            contentType = { "app" }
-        ) { app ->
+            key = { _, app -> app.id },
+            contentType = { _, _ -> "app" }
+        ) { idx, app ->
             AppRow(
                 app = app,
                 isFavorite = true,
@@ -1402,6 +1943,9 @@ private fun FavoritesVerticalList(
                 hasCustomName = app.packageName in settings.customAppLabels,
                 onClick = { onLaunchApp(app) },
                 onToggleFavorite = { onToggleFavorite(app.packageName) },
+                onMoveUp = if (idx > 0) ({ onMoveFavoriteByDelta(app.packageName, -1) }) else null,
+                onMoveDown = if (idx < favoriteApps.lastIndex) ({ onMoveFavoriteByDelta(app.packageName, 1) }) else null,
+                onOpenReorderFavorites = if (favoriteApps.size > 1) onOpenReorderFavorites else null,
                 onToggleMindful = { onToggleMindful(app.packageName) },
                 onRenameApp = { newName -> onRenameApp(app.packageName, newName) },
                 onHideApp = { onHideApp(app.packageName) },
@@ -1414,7 +1958,7 @@ private fun FavoritesVerticalList(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DockIconButton(
+internal fun DockIconButton(
     app: AppInfo,
     showIcon: Boolean,
     iconStyle: IconStyle,
@@ -1424,6 +1968,9 @@ private fun DockIconButton(
     hasCustomName: Boolean,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onMoveLeft: (() -> Unit)? = null,
+    onMoveRight: (() -> Unit)? = null,
+    onOpenReorderFavorites: (() -> Unit)? = null,
     onToggleMindful: () -> Unit,
     onRenameApp: (String?) -> Unit,
     onHideApp: () -> Unit,
@@ -1440,16 +1987,13 @@ private fun DockIconButton(
         if (showIcon) {
             Box(
                 modifier = Modifier
-                    .size(if (crimsonRing) 56.dp else 48.dp)
+                    .size(if (crimsonRing) 56.dp else 54.dp)
                     .clip(CircleShape)
-                    .then(
-                        if (crimsonRing) {
-                            Modifier
-                                .background(Color.Black.copy(alpha = 0.58f))
-                                .border(1.1.dp, CrimsonRed.copy(alpha = 0.48f), CircleShape)
-                        } else {
-                            Modifier
-                        }
+                    .background(Color.Black.copy(alpha = if (crimsonRing) 0.58f else 0.52f))
+                    .border(
+                        width = if (crimsonRing) 1.1.dp else 0.9.dp,
+                        color = if (crimsonRing) CrimsonRed.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.20f),
+                        shape = CircleShape
                     )
                     .combinedClickable(
                         onClick = onClick,
@@ -1460,7 +2004,7 @@ private fun DockIconButton(
                 FokusAppIcon(
                     app = app,
                     style = iconStyle,
-                    size = if (crimsonRing) 34.dp else 36.dp
+                    size = 34.dp
                 )
             }
         } else {
@@ -1498,6 +2042,33 @@ private fun DockIconButton(
                 expanded = true,
                 onDismissRequest = { menuExpanded = false }
             ) {
+                if (onMoveLeft != null) {
+                    DropdownMenuItem(
+                        text = { Text("Geser ke Kiri ←") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveLeft()
+                        }
+                    )
+                }
+                if (onMoveRight != null) {
+                    DropdownMenuItem(
+                        text = { Text("Geser ke Kanan →") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveRight()
+                        }
+                    )
+                }
+                if (onOpenReorderFavorites != null) {
+                    DropdownMenuItem(
+                        text = { Text("Atur Urutan Favorit...") },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenReorderFavorites()
+                        }
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("Hapus dari Favorit") },
                     leadingIcon = {
@@ -1634,7 +2205,7 @@ private fun DockIconButton(
                 onDismissRequest = { confirmHide = false },
                 title = { Text("Sembunyikan ${app.label}?") },
                 text = {
-                    Text("Aplikasi akan disembunyikan dari layar utama & App Drawer. Kamu bisa memunculkannya lagi kapan saja di Pengaturan → Widget & Aplikasi Tersembunyi.")
+                    Text("Aplikasi akan disembunyikan dari layar utama & App Drawer. Kamu bisa memunculkannya lagi kapan saja di Pengaturan → Widget & Aplikasi.")
                 },
                 confirmButton = {
                     TextButton(
@@ -1657,7 +2228,7 @@ private fun DockIconButton(
 }
 
 @Composable
-private fun PinnedAndroidWidgetSlot(widgetView: AppWidgetHostView?) {
+internal fun PinnedAndroidWidgetSlot(widgetView: AppWidgetHostView?) {
     if (widgetView != null) {
         Surface(
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.25f),
