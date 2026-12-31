@@ -93,6 +93,7 @@ import kotlin.math.roundToInt
 private enum class SettingsPage(val title: String) {
     HUB("Pengaturan"),
     TEMPLATES("Template & Wallpaper"),
+    AMBIENT("Kapsul Dinamis & Sudut Rahasia"),
     POMODORO("Pomodoro & Fokus"),
     TYPOGRAPHY("Tipografi & Font"),
     ICONS("Ikon & Tampilan"),
@@ -104,6 +105,8 @@ private enum class SettingsPage(val title: String) {
 @Composable
 fun SettingsScreen(
     settings: LauncherSettings,
+    clockHour24: Int,
+    clockMinute: Int,
     initialOpenPomodoro: Boolean,
     favoriteAppsCount: Int,
     focusSessionsTodayCount: Int,
@@ -160,6 +163,12 @@ fun SettingsScreen(
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
     onBottomSwipeChange: (GestureAction) -> Unit,
+    onCornerShortcutsEnabledChange: (Boolean) -> Unit,
+    onBottomLeftCornerChange: (GestureAction) -> Unit,
+    onBottomRightCornerChange: (GestureAction) -> Unit,
+    onMusicCapsuleChange: (Boolean) -> Unit,
+    onChargingCapsuleChange: (Boolean) -> Unit,
+    onSilentStatusWhisperChange: (Boolean) -> Unit,
     onSortFrequentChange: (Boolean) -> Unit,
     onResetLaunchCounts: () -> Unit,
     onOpenReorderFavorites: () -> Unit,
@@ -248,6 +257,8 @@ fun SettingsScreen(
             when (page) {
                 SettingsPage.HUB -> SettingsHubPage(
                     settings = settings,
+                    clockHour24 = clockHour24,
+                    clockMinute = clockMinute,
                     hiddenAppsCount = hiddenApps.size,
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     currentVersion = currentVersion,
@@ -256,12 +267,24 @@ fun SettingsScreen(
 
                 SettingsPage.TEMPLATES -> TemplatesSubPage(
                     settings = settings,
+                    clockHour24 = clockHour24,
+                    clockMinute = clockMinute,
                     onApplyTemplate = onApplyTemplate,
                     onSwipeSwitchTemplateChange = onSwipeSwitchTemplateChange,
                     onUserNameChange = onUserNameChange,
                     onLocationTagChange = onLocationTagChange,
                     onUseBuiltInWallpaperChange = onUseBuiltInWallpaperChange,
                     onDimAlphaChange = onDimAlphaChange
+                )
+
+                SettingsPage.AMBIENT -> AmbientCapsulesSubPage(
+                    settings = settings,
+                    onMusicCapsuleChange = onMusicCapsuleChange,
+                    onChargingCapsuleChange = onChargingCapsuleChange,
+                    onSilentStatusWhisperChange = onSilentStatusWhisperChange,
+                    onCornerShortcutsEnabledChange = onCornerShortcutsEnabledChange,
+                    onBottomLeftCornerChange = onBottomLeftCornerChange,
+                    onBottomRightCornerChange = onBottomRightCornerChange
                 )
 
                 SettingsPage.POMODORO -> PomodoroSubPage(
@@ -321,6 +344,9 @@ fun SettingsScreen(
                     onSwipeDownChange = onSwipeDownChange,
                     onDoubleTapChange = onDoubleTapChange,
                     onBottomSwipeChange = onBottomSwipeChange,
+                    onCornerShortcutsEnabledChange = onCornerShortcutsEnabledChange,
+                    onBottomLeftCornerChange = onBottomLeftCornerChange,
+                    onBottomRightCornerChange = onBottomRightCornerChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenSelfAppInfo = onOpenSelfAppInfo
                 )
@@ -366,6 +392,8 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHubPage(
     settings: LauncherSettings,
+    clockHour24: Int,
+    clockMinute: Int,
     hiddenAppsCount: Int,
     isAccessibilityEnabled: Boolean,
     currentVersion: String,
@@ -399,15 +427,26 @@ private fun SettingsHubPage(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = activePreviewRes),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(width = 56.dp, height = 80.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
-                    )
+                    if (settings.template == LauncherTemplate.DYNAMIC_SKY) {
+                        DynamicSkyMiniPreview(
+                            hour24 = clockHour24,
+                            minuteOfHour = clockMinute,
+                            modifier = Modifier
+                                .size(width = 56.dp, height = 80.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(id = activePreviewRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(width = 56.dp, height = 80.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+                        )
+                    }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -463,8 +502,28 @@ private fun SettingsHubPage(
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_template,
                 title = "Template & Wallpaper",
-                subtitle = "${settings.template.label} • ${LauncherTemplate.entries.size} desain (termasuk Portrait & Landscape)",
+                subtitle = "${settings.template.label} • ${LauncherTemplate.entries.size} desain (termasuk Horizon Sky & Pomodoro)",
                 onClick = { onOpenPage(SettingsPage.TEMPLATES) }
+            )
+        }
+
+        item {
+            val activeCapsules = buildList {
+                if (settings.musicCapsuleEnabled) add("Musik")
+                if (settings.chargingCapsuleEnabled) add("Charging")
+                if (settings.silentStatusWhisperEnabled) add("Status")
+                if (settings.cornerShortcutsEnabled) add("Sudut Rahasia")
+            }
+            SettingsHubRow(
+                iconRes = R.drawable.ic_cat_gesture,
+                title = "Kapsul Dinamis & Sudut Rahasia",
+                subtitle = if (activeCapsules.isNotEmpty()) {
+                    "Aktif: ${activeCapsules.joinToString(" · ")}"
+                } else {
+                    "Semua kapsul & sudut rahasia nonaktif"
+                },
+                badgeActive = activeCapsules.isNotEmpty(),
+                onClick = { onOpenPage(SettingsPage.AMBIENT) }
             )
         }
 
@@ -550,6 +609,8 @@ private fun SettingsHubPage(
 @Composable
 private fun TemplatesSubPage(
     settings: LauncherSettings,
+    clockHour24: Int,
+    clockMinute: Int,
     onApplyTemplate: (LauncherTemplate) -> Unit,
     onSwipeSwitchTemplateChange: (Boolean) -> Unit,
     onUserNameChange: (String) -> Unit,
@@ -582,6 +643,8 @@ private fun TemplatesSubPage(
             val template = LauncherTemplate.entries[index]
             TemplateCard(
                 template = template,
+                clockHour24 = clockHour24,
+                clockMinute = clockMinute,
                 selected = settings.template == template,
                 onClick = { onApplyTemplate(template) }
             )
@@ -629,6 +692,98 @@ private fun TemplatesSubPage(
                     valueRange = 0f..0.85f,
                     onValueChange = onDimAlphaChange
                 )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+}
+
+/* =========================================================================
+ * SUB-PAGE 1A: KAPSUL DINAMIS & SUDUT RAHASIA (CONTEXTUAL AMBIENT LUXURY)
+ * ========================================================================= */
+@Composable
+private fun AmbientCapsulesSubPage(
+    settings: LauncherSettings,
+    onMusicCapsuleChange: (Boolean) -> Unit,
+    onChargingCapsuleChange: (Boolean) -> Unit,
+    onSilentStatusWhisperChange: (Boolean) -> Unit,
+    onCornerShortcutsEnabledChange: (Boolean) -> Unit,
+    onBottomLeftCornerChange: (GestureAction) -> Unit,
+    onBottomRightCornerChange: (GestureAction) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item { SectionLabel("KAPSUL KONTEKSTUAL (100% HILANG SAAT NORMAL)") }
+
+        item {
+            SettingsCardContainer {
+                Text(
+                    text = "Semua kapsul di bawah otomatis tak terlihat saat keadaan normal (0% beban standby) dan hanya muncul halus saat relevan. Template Pomodoro tetap dijaga 100% bersih.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                ToggleRow(
+                    title = "Kapsul Musik Dinamis (Auto-Hide)",
+                    subtitle = "Muncul otomatis saat Spotify / YouTube Music sedang diputar — geser kiri/kanan pada kapsul untuk ganti lagu, hilang total saat musik berhenti",
+                    checked = settings.musicCapsuleEnabled,
+                    onCheckedChange = onMusicCapsuleChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                Spacer(modifier = Modifier.height(12.dp))
+                ToggleRow(
+                    title = "Kapsul Charging Pintar",
+                    subtitle = "Tampil super tipis di atas saat charger dicolok (persentase, status Fast/Turbo Charge & estimasi penuh), langsung lenyap saat kabel dicabut",
+                    checked = settings.chargingCapsuleEnabled,
+                    onCheckedChange = onChargingCapsuleChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                Spacer(modifier = Modifier.height(12.dp))
+                ToggleRow(
+                    title = "Kapsul Status Tersembunyi",
+                    subtitle = "Pengingat mikro HANYA saat Mode Hening (DND/Senyap), Hotspot, Mode Pesawat, atau Baterai ≤ 15% aktif — cocok saat status bar disembunyikan",
+                    checked = settings.silentStatusWhisperEnabled,
+                    onCheckedChange = onSilentStatusWhisperChange
+                )
+            }
+        }
+
+        item { SectionLabel("GESTUR SUDUT RAHASIA (TAK TERLIHAT DI HOME)") }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Aktifkan Sudut Rahasia Bawah",
+                    subtitle = "Ketuk 2× cepat di pojok kiri bawah atau pojok kanan bawah Home untuk aksi instan 1 tangan (ketuk 2× di area lain tetap mengunci layar)",
+                    checked = settings.cornerShortcutsEnabled,
+                    onCheckedChange = onCornerShortcutsEnabledChange
+                )
+                if (settings.cornerShortcutsEnabled) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    GestureSelector(
+                        label = "Pojok Kiri Bawah (Ketuk 2×)",
+                        selected = settings.bottomLeftCornerAction,
+                        onSelect = onBottomLeftCornerChange
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    GestureSelector(
+                        label = "Pojok Kanan Bawah (Ketuk 2×)",
+                        selected = settings.bottomRightCornerAction,
+                        onSelect = onBottomRightCornerChange
+                    )
+                }
             }
         }
 
@@ -1537,6 +1692,9 @@ private fun GesturesSubPage(
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
     onBottomSwipeChange: (GestureAction) -> Unit,
+    onCornerShortcutsEnabledChange: (Boolean) -> Unit,
+    onBottomLeftCornerChange: (GestureAction) -> Unit,
+    onBottomRightCornerChange: (GestureAction) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit
 ) {
@@ -1743,6 +1901,25 @@ private fun GesturesSubPage(
                 GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
                 Spacer(modifier = Modifier.height(14.dp))
                 GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
+            }
+        }
+
+        item { SectionLabel("GESTUR SUDUT RAHASIA (POJOK BAWAH TAK TERLIHAT)") }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Aktifkan Sudut Rahasia Bawah",
+                    subtitle = "Ketuk 2× di pojok kiri bawah atau kanan bawah layar Home (ketuk 2× di area lain tetap Lock Screen)",
+                    checked = settings.cornerShortcutsEnabled,
+                    onCheckedChange = onCornerShortcutsEnabledChange
+                )
+                if (settings.cornerShortcutsEnabled) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    GestureSelector("Pojok Kiri Bawah (Ketuk 2×)", settings.bottomLeftCornerAction, onBottomLeftCornerChange)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    GestureSelector("Pojok Kanan Bawah (Ketuk 2×)", settings.bottomRightCornerAction, onBottomRightCornerChange)
+                }
             }
         }
 
@@ -2272,6 +2449,8 @@ private fun CheckBadge() {
 @Composable
 private fun TemplateCard(
     template: LauncherTemplate,
+    clockHour24: Int,
+    clockMinute: Int,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -2298,15 +2477,26 @@ private fun TemplateCard(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(
-            painter = painterResource(id = templatePreviewRes(template)),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(width = 54.dp, height = 78.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
-        )
+        if (template == LauncherTemplate.DYNAMIC_SKY) {
+            DynamicSkyMiniPreview(
+                hour24 = clockHour24,
+                minuteOfHour = clockMinute,
+                modifier = Modifier
+                    .size(width = 54.dp, height = 78.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+            )
+        } else {
+            Image(
+                painter = painterResource(id = templatePreviewRes(template)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = 54.dp, height = 78.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+            )
+        }
 
         Spacer(modifier = Modifier.width(14.dp))
 
@@ -2322,13 +2512,19 @@ private fun TemplateCard(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (template.isPomodoro) {
+                val badgeText = when {
+                    template == LauncherTemplate.DYNAMIC_SKY -> "LIVE SKY"
+                    template.isPomodoro && template.isLandscape -> "LANDSCAPE"
+                    template.isPomodoro -> "PORTRAIT"
+                    else -> null
+                }
+                if (badgeText != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = if (template.isLandscape) "LANDSCAPE" else "PORTRAIT",
+                            text = badgeText,
                             color = MaterialTheme.colorScheme.primary,
                             fontFamily = JakartaFontFamily,
                             fontSize = 9.5.sp,
@@ -2359,6 +2555,7 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
     LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
     LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
+    LauncherTemplate.DYNAMIC_SKY -> R.drawable.bg_dark_coastline
     LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
     LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
 }

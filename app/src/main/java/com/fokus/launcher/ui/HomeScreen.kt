@@ -132,6 +132,8 @@ data class HomeClockData(
     val monthNumberText: String,
     val hourText: String,
     val minuteText: String,
+    val hour24: Int = 12,
+    val minuteOfHour: Int = 0,
     val dayProgressFraction: Float = 0.5f,
     val hourProgressFraction: Float = 0.5f
 )
@@ -147,6 +149,8 @@ fun HomeScreen(
     clock: HomeClockData,
     isActivityResumed: Boolean,
     batteryPercent: Int,
+    ambientState: AmbientDeviceState,
+    cornerFeedbackText: String?,
     focusTimerRemainingMins: Int?,
     focusSessionsTodayCount: Int,
     favoriteApps: List<AppInfo>,
@@ -175,9 +179,16 @@ fun HomeScreen(
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
+    onOpenMusicApp: () -> Unit,
+    onOpenDndSettings: () -> Unit,
+    onOpenHotspotSettings: () -> Unit,
+    onOpenAirplaneSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onSwipeUp: () -> Unit,
     onSwipeDown: () -> Unit,
     onDoubleTap: () -> Unit,
+    onBottomLeftCornerAction: () -> Unit,
+    onBottomRightCornerAction: () -> Unit,
     onBottomHorizontalSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -186,6 +197,8 @@ fun HomeScreen(
     val swipeThresholdPx = remember(density) { with(density) { 40.dp.toPx() } }
     val horizSwipeThresholdPx = remember(density) { with(density) { 54.dp.toPx() } }
     val edgeGuardPx = remember(density) { with(density) { 36.dp.toPx() } }
+    val cornerZoneWidthPx = remember(density) { with(density) { 114.dp.toPx() } }
+    val cornerZoneHeightPx = remember(density) { with(density) { 126.dp.toPx() } }
 
     var nestedAccumY by remember { mutableFloatStateOf(0f) }
     var nestedGestureFired by remember { mutableStateOf(false) }
@@ -256,9 +269,39 @@ fun HomeScreen(
                     }
                 }
             }
-            .pointerInput(settings.doubleTapAction, onDoubleTap, onOpenSettings) {
+            .pointerInput(
+                settings.doubleTapAction,
+                settings.cornerShortcutsEnabled,
+                settings.bottomLeftCornerAction,
+                settings.bottomRightCornerAction,
+                cornerZoneWidthPx,
+                cornerZoneHeightPx,
+                onDoubleTap,
+                onBottomLeftCornerAction,
+                onBottomRightCornerAction,
+                onOpenSettings
+            ) {
                 detectTapGestures(
-                    onDoubleTap = { onDoubleTap() },
+                    onDoubleTap = { tapOffset ->
+                        val inBottomBand = tapOffset.y >= (size.height - cornerZoneHeightPx)
+                        if (settings.cornerShortcutsEnabled && inBottomBand) {
+                            when {
+                                tapOffset.x <= cornerZoneWidthPx &&
+                                    settings.bottomLeftCornerAction != GestureAction.NONE -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onBottomLeftCornerAction()
+                                }
+                                tapOffset.x >= (size.width - cornerZoneWidthPx) &&
+                                    settings.bottomRightCornerAction != GestureAction.NONE -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onBottomRightCornerAction()
+                                }
+                                else -> onDoubleTap()
+                            }
+                        } else {
+                            onDoubleTap()
+                        }
+                    },
                     onLongPress = { onOpenSettings() }
                 )
             }
@@ -475,6 +518,23 @@ fun HomeScreen(
                     onUninstall = onUninstall
                 )
 
+                LauncherTemplate.DYNAMIC_SKY -> DynamicSkyHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+
                 LauncherTemplate.POMODORO_PORTRAIT -> PomodoroPortraitHome(
                     clock = clock,
                     isActivityResumed = isActivityResumed,
@@ -508,6 +568,17 @@ fun HomeScreen(
             }
         }
 
+        // Top Contextual Ambient Whispers (Silent Status alerts + Smart Charging pill — 100% invisible when idle!)
+        AmbientTopWhispers(
+            ambient = ambientState,
+            settings = settings,
+            onOpenDndSettings = onOpenDndSettings,
+            onOpenHotspotSettings = onOpenHotspotSettings,
+            onOpenAirplaneSettings = onOpenAirplaneSettings,
+            onOpenBatterySettings = onOpenBatterySettings,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+
         // Whisper-quiet active Focus Timer pill ONLY shown on NON-Pomodoro templates while timer runs
         if (focusTimerRemainingMins != null && !settings.template.isPomodoro) {
             Row(
@@ -538,6 +609,23 @@ fun HomeScreen(
                 )
             }
         }
+
+        // Bottom Auto-Hide Dynamic Music Capsule (appears ONLY while music plays, hides cleanly when silent!)
+        AmbientMusicCapsule(
+            isMusicActive = ambientState.isMusicActive,
+            settings = settings,
+            onMediaPrev = onMediaPrev,
+            onMediaPlayPause = onMediaPlayPause,
+            onMediaNext = onMediaNext,
+            onOpenMusicApp = onOpenMusicApp,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+
+        // Brief 1.1s whisper confirmation when an Invisible Corner Shortcut fires
+        CornerActionWhisperToast(
+            message = cornerFeedbackText,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
         // Ultra-clean 1.3s floating pill showing active template name + micro dots right after swipe
         AnimatedVisibility(

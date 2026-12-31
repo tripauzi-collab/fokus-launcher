@@ -2,6 +2,7 @@ package com.fokus.launcher
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.NotificationManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -13,11 +14,16 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -78,7 +84,9 @@ import com.fokus.launcher.data.SpotlightCommandId
 import com.fokus.launcher.data.UpdateCheckResult
 import com.fokus.launcher.data.UpdateInfo
 import com.fokus.launcher.service.FokusAccessibilityService
+import com.fokus.launcher.ui.AmbientDeviceState
 import com.fokus.launcher.ui.AppDrawerScreen
+import com.fokus.launcher.ui.DynamicSkyBackdrop
 import com.fokus.launcher.ui.FavoriteReorderOverlay
 import com.fokus.launcher.ui.FocusHubSheet
 import com.fokus.launcher.ui.HomeClockData
@@ -89,14 +97,18 @@ import com.fokus.launcher.ui.QuickGoogleSearchOverlay
 import com.fokus.launcher.ui.QuickSearchEngine
 import com.fokus.launcher.ui.SettingsScreen
 import com.fokus.launcher.ui.buildDrawerEntries
+import com.fokus.launcher.ui.isDynamicSkyLight
 import com.fokus.launcher.ui.theme.FokusLauncherTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private enum class LauncherScreen {
     HOME, DRAWER, SETTINGS
@@ -110,8 +122,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var batteryManager: BatteryManager
+    private lateinit var audioManager: AudioManager
+    private lateinit var notificationManager: NotificationManager
     private var cameraManager: CameraManager? = null
     private var torchCameraId: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
@@ -129,6 +144,9 @@ class MainActivity : ComponentActivity() {
     private var nowMillis by mutableStateOf(System.currentTimeMillis())
     private var batteryPercent by mutableIntStateOf(100)
     private var isFlashlightOn by mutableStateOf(false)
+    private var ambientState by mutableStateOf(AmbientDeviceState())
+    private var cornerFeedbackText by mutableStateOf<String?>(null)
+    private var cornerFeedbackJob: Job? = null
 
     private var isAccessibilityEnabled by mutableStateOf(false)
     private var showAccessibilityDialog by mutableStateOf(false)
@@ -138,6 +156,8 @@ class MainActivity : ComponentActivity() {
     // Standby safety guards — zero background CPU/wakeups while paused or screen off
     private var isActivityResumed by mutableStateOf(false)
     private var isTimeReceiverRegistered = false
+    private var isAmbientReceiverRegistered = false
+    private var isAudioCallbackRegistered = false
     private var isWidgetHostListening = false
     private var packagesDirty = false
 
@@ -211,6 +231,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Foreground-only ambient status receiver (registered in onResume, unregistered in onPause -> 0% standby CPU!)
+    private val ambientReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val batteryIntent = if (intent?.action == Intent.ACTION_BATTERY_CHANGED) intent else null
+            readAmbientSnapshot(batteryIntent)
+        }
+    }
+
+    // Zero-polling foreground media playback callback (API 26+, zero extra permissions, m-banking safe!)
+    private val audioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            val hasMediaUsage = configs?.any { cfg ->
+                cfg.audioAttributes.usage == AudioAttributes.USAGE_MEDIA
+            } == true
+            val playing = hasMediaUsage || runCatching { audioManager.isMusicActive }.getOrDefault(false)
+            if (ambientState.isMusicActive != playing) {
+                ambientState = ambientState.copy(isMusicActive = playing)
+            }
+        }
+    }
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val isReplacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) ?: false
@@ -242,6 +283,8 @@ class MainActivity : ComponentActivity() {
         appWidgetManager = AppWidgetManager.getInstance(applicationContext)
         appWidgetHost = AppWidgetHost(applicationContext, APPWIDGET_HOST_ID)
         batteryManager = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -278,6 +321,7 @@ class MainActivity : ComponentActivity() {
         refreshApps()
         restoreSavedWidget()
         readBatteryCapacity()
+        readAmbientSnapshot()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
         hasWriteSecureSettings = HyperOsNavHelper.hasWriteSecureSettings(this)
         isGlobalNavBarHidden = HyperOsNavHelper.isGlobalNavBarHidden(this)
@@ -295,22 +339,6 @@ class MainActivity : ComponentActivity() {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
                     window.setBackgroundDrawableResource(android.R.color.transparent)
                 }
-            }
-
-            // Hide or show top status bar & bottom 3-button nav bar cleanly (deduplicated!)
-            val shouldHideStatusBar = settings.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
-            val shouldHideNavBar = settings.hideNavBar && currentScreen != LauncherScreen.SETTINGS
-            val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
-                settings.useBuiltInWallpaper &&
-                (settings.template == LauncherTemplate.NORDIC_FOG || settings.template == LauncherTemplate.KYOTO_PAPER)
-
-            LaunchedEffect(shouldHideStatusBar, shouldHideNavBar, useDarkStatusBarIcons) {
-                applySystemBarAppearance(
-                    hideStatusBar = shouldHideStatusBar,
-                    hideNavBar = shouldHideNavBar,
-                    darkStatusIcons = useDarkStatusBarIcons,
-                    anchorView = view
-                )
             }
 
             // Sync system-wide edge gesture overlay configuration when preferences change
@@ -424,8 +452,30 @@ class MainActivity : ComponentActivity() {
                     monthNumberText = monthNum,
                     hourText = SimpleDateFormat(hourPattern, Locale.ENGLISH).format(nowDate),
                     minuteText = SimpleDateFormat("mm", Locale.ENGLISH).format(nowDate),
+                    hour24 = hour24,
+                    minuteOfHour = minuteOfHour,
                     dayProgressFraction = ((hour24 * 60 + minuteOfHour) / 1440f).coerceIn(0f, 1f),
                     hourProgressFraction = (minuteOfHour / 60f).coerceIn(0f, 1f)
+                )
+            }
+
+            // Hide or show top status bar & bottom 3-button nav bar cleanly (deduplicated!)
+            val shouldHideStatusBar = settings.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
+            val shouldHideNavBar = settings.hideNavBar && currentScreen != LauncherScreen.SETTINGS
+            val useDarkStatusBarIcons = currentScreen == LauncherScreen.HOME &&
+                settings.useBuiltInWallpaper &&
+                (
+                    settings.template == LauncherTemplate.NORDIC_FOG ||
+                        settings.template == LauncherTemplate.KYOTO_PAPER ||
+                        (settings.template == LauncherTemplate.DYNAMIC_SKY && isDynamicSkyLight(clock.hour24, clock.minuteOfHour))
+                    )
+
+            LaunchedEffect(shouldHideStatusBar, shouldHideNavBar, useDarkStatusBarIcons) {
+                applySystemBarAppearance(
+                    hideStatusBar = shouldHideStatusBar,
+                    hideNavBar = shouldHideNavBar,
+                    darkStatusIcons = useDarkStatusBarIcons,
+                    anchorView = view
                 )
             }
 
@@ -472,27 +522,36 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (settings.useBuiltInWallpaper) {
-                        val bgRes = when (settings.template) {
-                            LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
-                            LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
-                            LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
-                            LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
-                            LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
-                            LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
-                            LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
-                            LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
-                        }
                         Crossfade(
-                            targetState = bgRes,
+                            targetState = settings.template,
                             animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                             label = "bg_crossfade"
-                        ) { resId ->
-                            Image(
-                                painter = painterResource(id = resId),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        ) { tpl ->
+                            if (tpl == LauncherTemplate.DYNAMIC_SKY) {
+                                DynamicSkyBackdrop(
+                                    hour24 = clock.hour24,
+                                    minuteOfHour = clock.minuteOfHour,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                val resId = when (tpl) {
+                                    LauncherTemplate.COASTLINE_NOIR -> R.drawable.bg_dark_coastline
+                                    LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
+                                    LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
+                                    LauncherTemplate.NOIR_SIGNAL -> R.drawable.bg_noir_signal
+                                    LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
+                                    LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
+                                    LauncherTemplate.DYNAMIC_SKY -> R.drawable.bg_dark_coastline
+                                    LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
+                                    LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
+                                }
+                                Image(
+                                    painter = painterResource(id = resId),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
 
@@ -509,6 +568,8 @@ class MainActivity : ComponentActivity() {
                             clock = clock,
                             isActivityResumed = isActivityResumed && isHomeActive,
                             batteryPercent = batteryPercent,
+                            ambientState = ambientState,
+                            cornerFeedbackText = cornerFeedbackText,
                             focusTimerRemainingMins = focusTimerRemainingMins,
                             focusSessionsTodayCount = focusSessionsTodayCount,
                             favoriteApps = favoriteApps,
@@ -564,9 +625,20 @@ class MainActivity : ComponentActivity() {
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                             onMediaNext = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
+                            onOpenMusicApp = { openActiveMusicApp() },
+                            onOpenDndSettings = { openSystemSettingsAction(Settings.ACTION_SOUND_SETTINGS) },
+                            onOpenHotspotSettings = { openHotspotSettings() },
+                            onOpenAirplaneSettings = { openSystemSettingsAction(Settings.ACTION_AIRPLANE_MODE_SETTINGS) },
+                            onOpenBatterySettings = { openSystemSettingsAction(Intent.ACTION_POWER_USAGE_SUMMARY) },
                             onSwipeUp = { performGesture(settings.swipeUpAction) },
                             onSwipeDown = { performGesture(settings.swipeDownAction) },
                             onDoubleTap = { performGesture(settings.doubleTapAction) },
+                            onBottomLeftCornerAction = {
+                                triggerCornerGesture("Pojok Kiri", settings.bottomLeftCornerAction)
+                            },
+                            onBottomRightCornerAction = {
+                                triggerCornerGesture("Pojok Kanan", settings.bottomRightCornerAction)
+                            },
                             onBottomHorizontalSwipe = { performGesture(settings.bottomSwipeAction) },
                             modifier = Modifier.graphicsLayer {
                                 alpha = homeAlpha
@@ -638,6 +710,8 @@ class MainActivity : ComponentActivity() {
                         ) {
                             SettingsScreen(
                                 settings = settings,
+                                clockHour24 = clock.hour24,
+                                clockMinute = clock.minuteOfHour,
                                 initialOpenPomodoro = openSettingsOnPomodoro,
                                 favoriteAppsCount = favoriteApps.size,
                                 focusSessionsTodayCount = focusSessionsTodayCount,
@@ -703,6 +777,12 @@ class MainActivity : ComponentActivity() {
                                 onSwipeDownChange = { preferences.setSwipeDownAction(it) },
                                 onDoubleTapChange = { preferences.setDoubleTapAction(it) },
                                 onBottomSwipeChange = { preferences.setBottomSwipeAction(it) },
+                                onCornerShortcutsEnabledChange = { preferences.setCornerShortcutsEnabled(it) },
+                                onBottomLeftCornerChange = { preferences.setBottomLeftCornerAction(it) },
+                                onBottomRightCornerChange = { preferences.setBottomRightCornerAction(it) },
+                                onMusicCapsuleChange = { preferences.setMusicCapsuleEnabled(it) },
+                                onChargingCapsuleChange = { preferences.setChargingCapsuleEnabled(it) },
+                                onSilentStatusWhisperChange = { preferences.setSilentStatusWhisperEnabled(it) },
                                 onSortFrequentChange = { preferences.setSortFrequentPerLetter(it) },
                                 onResetLaunchCounts = { preferences.resetAppLaunchCounts() },
                                 onOpenReorderFavorites = { showReorderFavorites = true },
@@ -932,9 +1012,17 @@ class MainActivity : ComponentActivity() {
             val s = preferences.settings.value
             val shouldHideStatus = s.hideStatusBar && currentScreen != LauncherScreen.SETTINGS
             val shouldHideNav = s.hideNavBar && currentScreen != LauncherScreen.SETTINGS
+            val cal = Calendar.getInstance()
             val darkIcons = currentScreen == LauncherScreen.HOME &&
                 s.useBuiltInWallpaper &&
-                (s.template == LauncherTemplate.NORDIC_FOG || s.template == LauncherTemplate.KYOTO_PAPER)
+                (
+                    s.template == LauncherTemplate.NORDIC_FOG ||
+                        s.template == LauncherTemplate.KYOTO_PAPER ||
+                        (
+                            s.template == LauncherTemplate.DYNAMIC_SKY &&
+                                isDynamicSkyLight(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+                            )
+                    )
             val rootInsets = ViewCompat.getRootWindowInsets(window.decorView)
             val statusBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true
             val navBarVisible = rootInsets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true
@@ -1048,6 +1136,7 @@ class MainActivity : ComponentActivity() {
         isActivityResumed = true
         nowMillis = System.currentTimeMillis()
         readBatteryCapacity()
+        readAmbientSnapshot()
         isAccessibilityEnabled = FokusAccessibilityService.isRunning
         hasWriteSecureSettings = HyperOsNavHelper.hasWriteSecureSettings(this)
         isGlobalNavBarHidden = HyperOsNavHelper.isGlobalNavBarHidden(this)
@@ -1086,6 +1175,32 @@ class MainActivity : ComponentActivity() {
             isTimeReceiverRegistered = true
         }
 
+        if (!isAmbientReceiverRegistered) {
+            val ambientFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
+            }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(ambientReceiver, ambientFilter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    registerReceiver(ambientReceiver, ambientFilter)
+                }
+                isAmbientReceiverRegistered = true
+            }
+        }
+
+        if (!isAudioCallbackRegistered) {
+            runCatching {
+                audioManager.registerAudioPlaybackCallback(audioPlaybackCallback, mainHandler)
+                isAudioCallbackRegistered = true
+            }
+        }
+
         if (preferences.settings.value.pinnedWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
             !isWidgetHostListening
         ) {
@@ -1111,6 +1226,14 @@ class MainActivity : ComponentActivity() {
             runCatching { unregisterReceiver(timeReceiver) }
             isTimeReceiverRegistered = false
         }
+        if (isAmbientReceiverRegistered) {
+            runCatching { unregisterReceiver(ambientReceiver) }
+            isAmbientReceiverRegistered = false
+        }
+        if (isAudioCallbackRegistered) {
+            runCatching { audioManager.unregisterAudioPlaybackCallback(audioPlaybackCallback) }
+            isAudioCallbackRegistered = false
+        }
         if (isWidgetHostListening) {
             runCatching { appWidgetHost.stopListening() }
             isWidgetHostListening = false
@@ -1119,6 +1242,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        cornerFeedbackJob?.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(packageReceiver) }
     }
 
@@ -1139,6 +1264,97 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(-1)
         if (cap in 0..100 && cap != batteryPercent) {
             batteryPercent = cap
+        }
+    }
+
+    private fun readAmbientSnapshot(batteryIntent: Intent? = null) {
+        val bIntent = batteryIntent ?: runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+
+        val level = bIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = bIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) {
+            ((level * 100) / scale).coerceIn(0, 100)
+        } else {
+            batteryPercent
+        }
+        if (pct in 0..100 && pct != batteryPercent) {
+            batteryPercent = pct
+        }
+
+        val status = bIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val plugged = bIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL ||
+            plugged != 0
+        val isFull = status == BatteryManager.BATTERY_STATUS_FULL || (isCharging && pct >= 100)
+
+        val speedLabel = if (!isCharging) {
+            ""
+        } else if (isFull) {
+            "Penuh"
+        } else {
+            val voltageMv = bIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+            val rawCurrent = abs(
+                runCatching {
+                    batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                }.getOrDefault(0)
+            )
+            // Handle both µA (standard AOSP) and mA (some Qualcomm/Xiaomi kernels) cleanly
+            val amps = if (rawCurrent > 20_000) rawCurrent / 1_000_000f else rawCurrent / 1_000f
+            val watts = if (voltageMv > 0) (voltageMv / 1_000f) * amps else 0f
+            when {
+                plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+                plugged == BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                watts >= 30f -> "Turbo Charge"
+                watts >= 14f -> "Fast Charge"
+                else -> "Mengisi"
+            }
+        }
+
+        val minutesRemaining = if (isCharging && !isFull && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val remMs = runCatching { batteryManager.computeChargeTimeRemaining() }.getOrDefault(-1L)
+            if (remMs > 0L) ((remMs + 59_999L) / 60_000L).toInt().coerceIn(1, 600) else null
+        } else {
+            null
+        }
+
+        val isDnd = runCatching {
+            notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        }.getOrDefault(false)
+
+        val isSilent = runCatching {
+            audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT
+        }.getOrDefault(false)
+
+        val isAirplane = runCatching {
+            Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+        }.getOrDefault(false)
+
+        val isHotspot = runCatching {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val method = wm.javaClass.getDeclaredMethod("isWifiApEnabled")
+            method.isAccessible = true
+            method.invoke(wm) as? Boolean ?: false
+        }.getOrDefault(false)
+
+        val isMusic = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+
+        val nextState = AmbientDeviceState(
+            isMusicActive = isMusic,
+            isCharging = isCharging,
+            isBatteryFull = isFull,
+            batteryPercent = pct,
+            chargeSpeedLabel = speedLabel,
+            chargeMinutesRemaining = minutesRemaining,
+            isDndActive = isDnd,
+            isSilentRinger = isSilent,
+            isHotspotOn = isHotspot,
+            isAirplaneMode = isAirplane
+        )
+        if (nextState != ambientState) {
+            ambientState = nextState
         }
     }
 
@@ -1187,10 +1403,59 @@ class MainActivity : ComponentActivity() {
 
     private fun sendMediaKey(keyCode: Int) {
         runCatching {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val now = SystemClock.uptimeMillis()
             audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
             audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+        // Promptly refresh music state once media player processes play/pause
+        mainHandler.postDelayed({
+            if (isActivityResumed) {
+                val playing = runCatching { audioManager.isMusicActive }.getOrDefault(false)
+                if (ambientState.isMusicActive != playing) {
+                    ambientState = ambientState.copy(isMusicActive = playing)
+                }
+            }
+        }, 220L)
+    }
+
+    private fun openActiveMusicApp() {
+        val musicPackages = listOf(
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music",
+            "com.apple.android.music",
+            "com.soundcloud.android",
+            "com.miui.player"
+        )
+        for (pkg in musicPackages) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                val ok = runCatching {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    true
+                }.getOrDefault(false)
+                if (ok) return
+            }
+        }
+        runCatching {
+            val generic = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(generic)
+        }
+    }
+
+    private fun openHotspotSettings() {
+        val tetherIntent = Intent().apply {
+            component = ComponentName("com.android.settings", "com.android.settings.TetherSettings")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching {
+            startActivity(tetherIntent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            openSystemSettingsAction(Settings.ACTION_WIRELESS_SETTINGS)
         }
     }
 
@@ -1249,6 +1514,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun triggerCornerGesture(cornerName: String, action: GestureAction) {
+        if (action == GestureAction.NONE) return
+        performGesture(action)
+        val summary = when (action) {
+            GestureAction.TOGGLE_FLASHLIGHT -> "$cornerName · Senter ${if (isFlashlightOn) "Nyala" else "Mati"}"
+            GestureAction.OPEN_GOOGLE_LENS -> "$cornerName · Google Lens (QRIS)"
+            else -> "$cornerName · ${action.label}"
+        }
+        cornerFeedbackJob?.cancel()
+        cornerFeedbackText = summary
+        cornerFeedbackJob = lifecycleScope.launch {
+            delay(1150L)
+            cornerFeedbackText = null
+        }
+    }
+
     private fun performGesture(action: GestureAction) {
         when (action) {
             GestureAction.LOCK_SCREEN -> {
@@ -1273,6 +1554,7 @@ class MainActivity : ComponentActivity() {
             GestureAction.QUICK_GOOGLE_SEARCH -> {
                 showQuickGoogle = true
             }
+            GestureAction.OPEN_GOOGLE_LENS -> openGoogleLensScanner()
             GestureAction.OPEN_FOCUS_HUB -> {
                 currentScreen = LauncherScreen.HOME
                 preferences.applyTemplate(LauncherTemplate.POMODORO_PORTRAIT)
@@ -1284,6 +1566,7 @@ class MainActivity : ComponentActivity() {
             GestureAction.EXPAND_NOTIFICATIONS -> expandNotificationPanel()
             GestureAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
             GestureAction.OPEN_CAMERA -> openCameraApp()
+            GestureAction.OPEN_DND_SETTINGS -> openSystemSettingsAction(Settings.ACTION_SOUND_SETTINGS)
             GestureAction.OPEN_SETTINGS -> {
                 openSettingsOnPomodoro = false
                 currentScreen = LauncherScreen.SETTINGS

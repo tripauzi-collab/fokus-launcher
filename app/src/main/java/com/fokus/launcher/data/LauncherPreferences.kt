@@ -39,6 +39,10 @@ enum class LauncherTemplate(
         label = "Chrono Noir",
         subtitle = "Brushed titanium AMOLED pekat, dial kronograf Bauhaus presisi & indikator baterai"
     ),
+    DYNAMIC_SKY(
+        label = "Horizon Sky",
+        subtitle = "Atmosfer langit dinamis real-time (subuh → pagi → siang → senja → malam AMOLED), 0% GPU standby"
+    ),
     POMODORO_PORTRAIT(
         label = "Lumina Pomodoro",
         subtitle = "Portrait — dial jam 60-tick champagne hangat & kontrol melingkar tenang, 100% bebas aplikasi"
@@ -135,11 +139,13 @@ enum class GestureAction(val label: String) {
     OPEN_DRAWER("Buka App Drawer"),
     OPEN_SEARCH("Buka Fokus Spotlight"),
     QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
+    OPEN_GOOGLE_LENS("Scan Kamera / Google Lens (QRIS)"),
     OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Lumina)"),
     OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Analog Klasik)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
     OPEN_CAMERA("Buka Kamera"),
+    OPEN_DND_SETTINGS("Mode Hening / Suara (DND)"),
     OPEN_SETTINGS("Buka Pengaturan"),
     NONE("Tidak Ada")
 }
@@ -208,6 +214,12 @@ data class LauncherSettings(
     val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
     val doubleTapAction: GestureAction = GestureAction.LOCK_SCREEN,
     val bottomSwipeAction: GestureAction = GestureAction.QUICK_GOOGLE_SEARCH,
+    val cornerShortcutsEnabled: Boolean = true,
+    val bottomLeftCornerAction: GestureAction = GestureAction.OPEN_GOOGLE_LENS,
+    val bottomRightCornerAction: GestureAction = GestureAction.TOGGLE_FLASHLIGHT,
+    val musicCapsuleEnabled: Boolean = true,
+    val chargingCapsuleEnabled: Boolean = true,
+    val silentStatusWhisperEnabled: Boolean = true,
     val pinnedWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 )
 
@@ -329,6 +341,12 @@ class LauncherPreferences(context: Context) {
             swipeDownAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_DOWN, null), GestureAction.EXPAND_NOTIFICATIONS),
             doubleTapAction = doubleTap,
             bottomSwipeAction = enumValueOrDefault(prefs.getString(KEY_BOTTOM_SWIPE, null), GestureAction.QUICK_GOOGLE_SEARCH),
+            cornerShortcutsEnabled = prefs.getBoolean(KEY_CORNER_SHORTCUTS, true),
+            bottomLeftCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_BOTTOM_LEFT, null), GestureAction.OPEN_GOOGLE_LENS),
+            bottomRightCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_BOTTOM_RIGHT, null), GestureAction.TOGGLE_FLASHLIGHT),
+            musicCapsuleEnabled = prefs.getBoolean(KEY_MUSIC_CAPSULE, true),
+            chargingCapsuleEnabled = prefs.getBoolean(KEY_CHARGING_CAPSULE, true),
+            silentStatusWhisperEnabled = prefs.getBoolean(KEY_SILENT_STATUS_WHISPER, true),
             pinnedWidgetId = prefs.getInt(KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         )
     }
@@ -392,6 +410,12 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_SWIPE_DOWN, next.swipeDownAction.name)
             .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
             .putString(KEY_BOTTOM_SWIPE, next.bottomSwipeAction.name)
+            .putBoolean(KEY_CORNER_SHORTCUTS, next.cornerShortcutsEnabled)
+            .putString(KEY_CORNER_BOTTOM_LEFT, next.bottomLeftCornerAction.name)
+            .putString(KEY_CORNER_BOTTOM_RIGHT, next.bottomRightCornerAction.name)
+            .putBoolean(KEY_MUSIC_CAPSULE, next.musicCapsuleEnabled)
+            .putBoolean(KEY_CHARGING_CAPSULE, next.chargingCapsuleEnabled)
+            .putBoolean(KEY_SILENT_STATUS_WHISPER, next.silentStatusWhisperEnabled)
             .putInt(KEY_WIDGET_ID, next.pinnedWidgetId)
             .apply()
     }
@@ -410,6 +434,7 @@ class LauncherPreferences(context: Context) {
         val accent = when (template) {
             LauncherTemplate.CRIMSON_CARBON, LauncherTemplate.CHRONO_NOIR -> AccentPreset.CRIMSON
             LauncherTemplate.NOIR_SIGNAL -> AccentPreset.AMBER
+            LauncherTemplate.DYNAMIC_SKY -> AccentPreset.SKY
             LauncherTemplate.POMODORO_PORTRAIT, LauncherTemplate.POMODORO_LANDSCAPE -> AccentPreset.SAGE
             else -> AccentPreset.MONO
         }
@@ -752,6 +777,12 @@ class LauncherPreferences(context: Context) {
     fun setSwipeDownAction(action: GestureAction) = update { it.copy(swipeDownAction = action) }
     fun setDoubleTapAction(action: GestureAction) = update { it.copy(doubleTapAction = action) }
     fun setBottomSwipeAction(action: GestureAction) = update { it.copy(bottomSwipeAction = action) }
+    fun setCornerShortcutsEnabled(enabled: Boolean) = update { it.copy(cornerShortcutsEnabled = enabled) }
+    fun setBottomLeftCornerAction(action: GestureAction) = update { it.copy(bottomLeftCornerAction = action) }
+    fun setBottomRightCornerAction(action: GestureAction) = update { it.copy(bottomRightCornerAction = action) }
+    fun setMusicCapsuleEnabled(enabled: Boolean) = update { it.copy(musicCapsuleEnabled = enabled) }
+    fun setChargingCapsuleEnabled(enabled: Boolean) = update { it.copy(chargingCapsuleEnabled = enabled) }
+    fun setSilentStatusWhisperEnabled(enabled: Boolean) = update { it.copy(silentStatusWhisperEnabled = enabled) }
     fun setPinnedWidgetId(widgetId: Int) = update { it.copy(pinnedWidgetId = widgetId) }
 
     private inline fun <reified T : Enum<T>> enumValueOrDefault(name: String?, default: T): T {
@@ -911,6 +942,12 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SWIPE_DOWN = "swipe_down"
         private const val KEY_DOUBLE_TAP = "double_tap"
         private const val KEY_BOTTOM_SWIPE = "bottom_swipe"
+        private const val KEY_CORNER_SHORTCUTS = "corner_shortcuts_enabled"
+        private const val KEY_CORNER_BOTTOM_LEFT = "corner_bottom_left_action"
+        private const val KEY_CORNER_BOTTOM_RIGHT = "corner_bottom_right_action"
+        private const val KEY_MUSIC_CAPSULE = "music_capsule_enabled"
+        private const val KEY_CHARGING_CAPSULE = "charging_capsule_enabled"
+        private const val KEY_SILENT_STATUS_WHISPER = "silent_status_whisper_enabled"
         private const val KEY_WIDGET_ID = "pinned_widget_id"
         private const val KEY_MIGRATED_V21_LOCK = "migrated_v21_lock"
         private const val KEY_MIGRATED_V25_ICONS = "migrated_v25_icons"
