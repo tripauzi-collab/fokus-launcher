@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +112,7 @@ import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @Immutable
@@ -608,7 +610,6 @@ private fun CoastlineNoirHome(
     onUninstall: (String) -> Unit
 ) {
     val scale = settings.heroScale
-    val clockScale = settings.clockScale
     val dateScale = settings.dateScale
     Column(
         modifier = Modifier
@@ -657,53 +658,27 @@ private fun CoastlineNoirHome(
                     modifier = Modifier.weight(1f)
                 )
             }
-            HomeFavoritesStyle.DOTS, HomeFavoritesStyle.HIDDEN -> {
+            HomeFavoritesStyle.DOTS -> {
                 Spacer(modifier = Modifier.weight(1f))
-
-                // Bold Sculpted Architectural Clock Anchor over the dark coastline (independently scalable!)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = if (settings.homeFavoritesStyle == HomeFavoritesStyle.DOTS) 14.dp else 26.dp)
-                ) {
-                    Text(
-                        text = "${clock.hourText}:${clock.minuteText}",
-                        color = Color(0xFFF6F4EF),
-                        fontFamily = OswaldFontFamily,
-                        fontSize = (82f * clockScale).coerceIn(52f, 152f).sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = (80f * clockScale).coerceIn(52f, 148f).sp,
-                        letterSpacing = (-1.5).sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${clock.weekdayFullText}  •  ${clock.fullDateSubText}".uppercase(),
-                        color = Color.White.copy(alpha = 0.64f),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = (11.5f * dateScale).coerceIn(9.5f, 20f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.0.sp
-                    )
-                }
-
-                if (settings.homeFavoritesStyle == HomeFavoritesStyle.DOTS) {
-                    MinimalDotShortcutBar(
-                        favoriteApps = favoriteApps,
-                        settings = settings,
-                        dotColor = Color(0xFFF3F1EC),
-                        ringColor = Color.White.copy(alpha = 0.22f),
-                        accentColor = Color.White,
-                        onLaunchApp = onLaunchApp,
-                        onToggleFavorite = onToggleFavorite,
-                        onMoveFavoriteByDelta = onMoveFavoriteByDelta,
-                        onOpenReorderFavorites = onOpenReorderFavorites,
-                        onToggleMindful = onToggleMindful,
-                        onRenameApp = onRenameApp,
-                        onHideApp = onHideApp,
-                        onAppInfo = onAppInfo,
-                        onUninstall = onUninstall
-                    )
-                }
+                MinimalDotShortcutBar(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    dotColor = Color(0xFFF3F1EC),
+                    ringColor = Color.White.copy(alpha = 0.22f),
+                    accentColor = Color.White,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+            }
+            HomeFavoritesStyle.HIDDEN -> {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -1092,25 +1067,20 @@ private fun NordicFogHome(
                 modifier = Modifier.padding(top = 3.dp)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            val giantClockSp = (138f * clockScale).coerceIn(92f, 236f).sp
-            val giantLineSp = (122f * clockScale).coerceIn(82f, 210f).sp
-            Text(
+            val giantClockVal = (168f * clockScale).coerceIn(106f, 260f)
+            val tightDigitGap = (giantClockVal * 0.032f).coerceIn(4f, 10f).dp
+            TightOswaldNumber(
                 text = clock.hourText,
-                color = NordicInkBlack,
-                fontFamily = OswaldFontFamily,
-                fontSize = giantClockSp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = giantLineSp
+                fontSizeSp = giantClockVal,
+                color = NordicInkBlack
             )
-            Text(
+            Spacer(modifier = Modifier.height(tightDigitGap))
+            TightOswaldNumber(
                 text = clock.minuteText,
-                color = NordicInkBlack,
-                fontFamily = OswaldFontFamily,
-                fontSize = giantClockSp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = giantLineSp
+                fontSizeSp = giantClockVal,
+                color = NordicInkBlack
             )
         }
 
@@ -2500,4 +2470,41 @@ private fun Modifier.verticalLayout() = layout { measurable, constraints ->
             y = -(placeable.height / 2 - placeable.width / 2)
         )
     }
+}
+
+/**
+ * Renders Oswald Bold digits trimmed to their exact visual cap-height bounds
+ * (oswald_bold.ttf: hhea ascender=1.193em, descender=-0.289em, capHeight=0.810em)
+ * so stacked poster clocks sit dense and cohesive with zero glyph clipping.
+ */
+@Composable
+private fun TightOswaldNumber(
+    text: String,
+    fontSizeSp: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        color = color,
+        style = TextStyle(
+            fontFamily = OswaldFontFamily,
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-fontSizeSp * 0.018f).sp,
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        ),
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val fontPx = fontSizeSp.sp.toPx()
+            val topTrim = (fontPx * 0.365f).roundToInt()
+            val bottomTrim = (fontPx * 0.270f).roundToInt()
+            val trimmedHeight = (placeable.height - topTrim - bottomTrim).coerceAtLeast(1)
+            layout(placeable.width, trimmedHeight) {
+                placeable.place(x = 0, y = -topTrim)
+            }
+        }
+    )
 }

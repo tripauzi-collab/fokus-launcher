@@ -44,8 +44,8 @@ enum class LauncherTemplate(
         subtitle = "Portrait — dial jam 60-tick champagne hangat & kontrol melingkar tenang, 100% bebas aplikasi"
     ),
     POMODORO_LANDSCAPE(
-        label = "Braun Desk Pomodoro",
-        subtitle = "Landscape — konsol meja AMOLED asimetris dengan angka raksasa & bar LED (geser atas tetap konsisten)"
+        label = "Analog Klasik Pomodoro",
+        subtitle = "Landscape — jam meja mekanik klasik dengan bezel emas antik, angka serif & jarum Dauphine (geser atas tetap konsisten)"
     );
 
     val isPomodoro: Boolean
@@ -136,7 +136,7 @@ enum class GestureAction(val label: String) {
     OPEN_SEARCH("Buka Fokus Spotlight"),
     QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
     OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Lumina)"),
-    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Braun Desk)"),
+    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Analog Klasik)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
     OPEN_CAMERA("Buka Kamera"),

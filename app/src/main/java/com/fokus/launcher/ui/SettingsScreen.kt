@@ -679,8 +679,8 @@ private fun PomodoroSubPage(
                     onClick = { onOpenTemplate(LauncherTemplate.POMODORO_PORTRAIT) }
                 )
                 PomodoroTemplateLaunchCard(
-                    title = "Braun Desk",
-                    subtitle = "Konsol Meja • Landscape",
+                    title = "Analog Klasik",
+                    subtitle = "Jam Mekanik • Landscape",
                     previewRes = R.drawable.bg_pomodoro_landscape,
                     active = settings.template == LauncherTemplate.POMODORO_LANDSCAPE,
                     modifier = Modifier.weight(1f),
@@ -787,7 +787,7 @@ private fun PomodoroSubPage(
                 Spacer(modifier = Modifier.height(12.dp))
                 ToggleRow(
                     title = "Layar Tetap Menyala Saat Timer Jalan",
-                    subtitle = "Cocok untuk Braun Desk Landscape di meja (default MATI agar baterai tetap hemat & HP dingin)",
+                    subtitle = "Cocok untuk Analog Klasik Landscape di meja (default MATI agar baterai tetap hemat & HP dingin)",
                     checked = settings.pomodoroKeepScreenOn,
                     onCheckedChange = onKeepScreenOnChange
                 )

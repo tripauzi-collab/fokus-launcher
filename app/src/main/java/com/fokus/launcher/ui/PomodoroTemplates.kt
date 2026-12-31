@@ -1,5 +1,7 @@
 package com.fokus.launcher.ui
 
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,13 +40,18 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,7 +60,6 @@ import com.fokus.launcher.R
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.PomodoroPhase
 import com.fokus.launcher.ui.theme.JakartaFontFamily
-import com.fokus.launcher.ui.theme.OswaldFontFamily
 import com.fokus.launcher.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -65,17 +71,21 @@ private val LuminaGold = Color(0xFFE6C282)
 private val LuminaMint = Color(0xFF75DFB5)
 private val LuminaSky = Color(0xFF8CC8F8)
 
-// Palette B — Braun Desk Pomodoro (Landscape): Pure Signal White & Braun Signal Red on Pitch-Black AMOLED
-private val BraunWhite = Color(0xFFFFFFFF)
-private val BraunSignalRed = Color(0xFFFF3B30)
-private val BraunIceCyan = Color(0xFF38BDF8)
-private val BraunAmber = Color(0xFFF59E0B)
+// Palette B — Analog Klasik Pomodoro (Landscape): Antique Brass, Warm Ivory & Vintage Oxblood Crimson
+private val ClassicIvory = Color(0xFFF5EDE0)
+private val ClassicChampagne = Color(0xFFE0C086)
+private val ClassicBrassDark = Color(0xFF8F703B)
+private val ClassicCrimson = Color(0xFFD6453A)
+private val ClassicSage = Color(0xFF7AC9A0)
+private val ClassicMoonstone = Color(0xFF8CB4DC)
+private val ClassicAmber = Color(0xFFE5A44E)
 
 @Immutable
 private data class PomodoroUiState(
     val minsText: String,
     val secsText: String,
     val formattedText: String,
+    val remainingSeconds: Int,
     val progressFraction: Float,
     val isRunning: Boolean,
     val isPaused: Boolean,
@@ -154,6 +164,7 @@ private fun rememberPomodoroUiState(
         minsText = minsText,
         secsText = secsText,
         formattedText = "$minsText:$secsText",
+        remainingSeconds = totalSec,
         progressFraction = progressFraction,
         isRunning = isRunning,
         isPaused = isPaused,
@@ -586,15 +597,17 @@ fun PomodoroPortraitHome(
 }
 
 /* =========================================================================
- * TEMPLATE 8: BRAUN DESK POMODORO (LANDSCAPE — Rotated 90° Inside Portrait!)
+ * TEMPLATE 8: ANALOG KLASIK POMODORO (LANDSCAPE — Rotated 90° Inside Portrait!)
  * Keeps MainActivity in Portrait so sliding horizontally on the TOP of the phone
  * ALWAYS switches templates identically without flipping scroll/swipe axes!
  *
- * Completely distinct visual identity from Portrait:
- * - Pure pitch-black AMOLED Swiss/Braun industrial two-column desk console
- * - Left 66%: Enormous unboxed pure-white Oswald numerals + 12-segment LED bar
- * - Right 34%: Razor-separated vertical studio control rail
- * - 100% distraction-free (ZERO apps, ZERO dots, ZERO widgets)
+ * Completely distinct visual identity from Portrait (Lumina):
+ * - Authentic classic luxury mechanical analog watch face resting on warm walnut & slate desk
+ * - Brushed antique gold bezel, railroad minute track, full 1..12 vintage Serif numerals,
+ *   subtle countdown sector, 3D-faceted Dauphine minute hand, crimson lollipop sweep second hand,
+ *   and a recessed vintage 6-o'clock time aperture
+ * - Calm watchmaker desk plaque on the right with Serif wall clock & vintage crown controls
+ * - 100% distraction-free (ZERO apps, ZERO dots, ZERO widgets, 0% standby CPU)
  * ========================================================================= */
 @Composable
 fun PomodoroLandscapeHome(
@@ -621,13 +634,18 @@ fun PomodoroLandscapeHome(
     val isIdle = !ui.isRunning && !ui.isPaused
     val dailyGoal = settings.pomodoroDailyGoal.coerceIn(1, 12)
     val focusLabel = settings.pomodoroFocusLabel.trim()
-    val digitScale = (settings.clockScale / 1.22f).coerceIn(0.80f, 1.22f)
 
-    val signalAccent = when {
-        ui.isPaused -> BraunAmber
-        settings.focusTimerPhase == PomodoroPhase.SHORT_BREAK -> BraunIceCyan
-        settings.focusTimerPhase == PomodoroPhase.LONG_BREAK -> BraunWhite
-        else -> BraunSignalRed
+    val phaseAccent = when {
+        ui.isPaused -> ClassicAmber
+        settings.focusTimerPhase == PomodoroPhase.SHORT_BREAK -> ClassicSage
+        settings.focusTimerPhase == PomodoroPhase.LONG_BREAK -> ClassicMoonstone
+        else -> ClassicChampagne
+    }
+    val secondHandColor = when {
+        ui.isPaused -> ClassicAmber
+        settings.focusTimerPhase == PomodoroPhase.SHORT_BREAK -> ClassicSage
+        settings.focusTimerPhase == PomodoroPhase.LONG_BREAK -> ClassicMoonstone
+        else -> ClassicCrimson
     }
 
     val toggleStartPause = {
@@ -642,222 +660,103 @@ fun PomodoroLandscapeHome(
         }
     }
 
-    // Rotate the widescreen desk layout 90° clockwise INSIDE the Portrait canvas!
-    // Result: Landscape reading with phone top on LEFT & USB-C on RIGHT, while top-of-phone template swipe stays 100% consistent!
+    // Rotate the landscape desk layout 90° clockwise INSIDE the Portrait canvas!
+    // Top of physical phone stays on LEFT -> horizontal top-zone template swipe remains 100% consistent!
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val deskWidth = maxHeight
         val deskHeight = maxWidth
-        val compactDesk = deskHeight < 370.dp
-        val giantDigitSp = ((if (compactDesk) 128f else 148f) * digitScale).coerceIn(104f, 168f).sp
+        val dialSize = (deskHeight * 0.90f).coerceIn(256.dp, 344.dp)
 
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .requiredSize(width = deskWidth, height = deskHeight)
                 .rotate(90f)
-                .padding(horizontal = 28.dp, vertical = 20.dp)
+                .padding(horizontal = 24.dp, vertical = 14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // LEFT 66%: Monumental Unboxed Braun Numerals + 12-Segment LED Progress Meter
-                Column(
+                // LEFT 53%: Hero Classic Luxury Mechanical Analog Watch Face (tap dial to Start/Pause)
+                Box(
                     modifier = Modifier
-                        .weight(0.66f)
-                        .fillMaxHeight()
-                        .padding(end = 24.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .weight(0.53f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Technical Signal Header
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(signalAccent)
-                            )
-                            Text(
-                                text = ui.statusHeadline,
-                                color = BraunWhite.copy(alpha = 0.90f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.6.sp
-                            )
-                            if (focusLabel.isNotEmpty()) {
-                                Text(
-                                    text = "/ ${focusLabel.uppercase()}",
-                                    color = BraunWhite.copy(alpha = 0.44f),
-                                    fontFamily = SpaceGroteskFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    letterSpacing = 1.4.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "%02d/%02d".format(sessionsTodayCount, dailyGoal),
-                            color = BraunWhite.copy(alpha = 0.46f),
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
-                        )
-                    }
-
-                    // Giant Unboxed Pure-White Swiss Numerals (tap to Start / Pause)
-                    Box(
+                    ClassicAnalogWatchFace(
+                        remainingSeconds = ui.remainingSeconds,
+                        formattedTime = ui.formattedText,
+                        sectorAccent = phaseAccent,
+                        secondHandColor = secondHandColor,
+                        isRunning = ui.isRunning,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
+                            .size(dialSize)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = toggleStartPause
-                            ),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = ui.minsText,
-                                color = BraunWhite,
-                                fontFamily = OswaldFontFamily,
-                                fontSize = giantDigitSp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-2).sp,
-                                maxLines = 1
                             )
-                            Text(
-                                text = ":",
-                                color = if (ui.isRunning) signalAccent else BraunWhite.copy(alpha = 0.34f),
-                                fontFamily = OswaldFontFamily,
-                                fontSize = (giantDigitSp.value * 0.84f).sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-                            Text(
-                                text = ui.secsText,
-                                color = if (ui.isRunning || ui.isPaused) BraunWhite.copy(alpha = 0.92f) else BraunWhite.copy(alpha = 0.42f),
-                                fontFamily = OswaldFontFamily,
-                                fontSize = giantDigitSp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-2).sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    // 12-Segment Braun Precision LED Bar Meter
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                        ) {
-                            val segments = 12
-                            val gap = 5.dp.toPx()
-                            val segW = (size.width - gap * (segments - 1)) / segments
-                            val litSegments = (ui.progressFraction * segments).toInt()
-                                .coerceIn(if (ui.progressFraction > 0.005f) 1 else 0, segments)
-                            for (i in 0 until segments) {
-                                val x = i * (segW + gap)
-                                val color = when {
-                                    i == litSegments - 1 -> signalAccent
-                                    i < litSegments -> BraunWhite.copy(alpha = 0.86f)
-                                    else -> BraunWhite.copy(alpha = 0.13f)
-                                }
-                                drawRoundRect(
-                                    color = color,
-                                    topLeft = Offset(x, 0f),
-                                    size = Size(segW, size.height),
-                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "BRAUN STUDIO CONSOLE",
-                                color = BraunWhite.copy(alpha = 0.30f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 2.0.sp
-                            )
-                            Text(
-                                text = "${(ui.progressFraction * 100f).toInt()}%",
-                                color = signalAccent.copy(alpha = 0.88f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.0.sp
-                            )
-                        }
-                    }
+                    )
                 }
 
-                // Vertical Studio Console Hairline Divider
+                // Subtle Antique Gold Vertical Hairline Separator
                 Box(
                     modifier = Modifier
-                        .width(0.9.dp)
-                        .fillMaxHeight()
-                        .background(BraunWhite.copy(alpha = 0.14f))
+                        .width(0.75.dp)
+                        .fillMaxHeight(0.76f)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    ClassicChampagne.copy(alpha = 0.24f),
+                                    ClassicChampagne.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
                 )
 
-                // RIGHT 34%: Dedicated Vertical Tactile Instrument Rail (ZERO apps!)
+                // RIGHT 47%: Calm Watchmaker Desk Plaque & Vintage Crown Controls (ZERO apps!)
                 Column(
                     modifier = Modifier
-                        .weight(0.34f)
+                        .weight(0.47f)
                         .fillMaxHeight()
-                        .padding(start = 20.dp),
+                        .padding(start = 24.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Top: Wall Clock + Battery + Settings Gear
+                    // Top: Classic Serif Wall Clock + Date/Battery + Pomodoro Settings Crown
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = clock.timeSubText,
-                                color = BraunWhite.copy(alpha = 0.88f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
-                            )
-                            Text(
-                                text = "BATT $batteryPercent%",
-                                color = BraunWhite.copy(alpha = 0.42f),
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 9.5.sp,
+                                color = ClassicIvory.copy(alpha = 0.94f),
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 24.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 1.4.sp
+                            )
+                            Text(
+                                text = "${clock.shortDateText}  ·  $batteryPercent%",
+                                color = ClassicIvory.copy(alpha = 0.48f),
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.4.sp
                             )
                         }
 
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(BraunWhite.copy(alpha = 0.08f))
-                                .border(0.8.dp, BraunWhite.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(ClassicChampagne.copy(alpha = 0.08f))
+                                .border(0.8.dp, ClassicChampagne.copy(alpha = 0.34f), CircleShape)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onOpenPomodoroSettings()
@@ -867,74 +766,142 @@ fun PomodoroLandscapeHome(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_cat_pomodoro),
                                 contentDescription = "Pengaturan Pomodoro",
-                                tint = BraunWhite.copy(alpha = 0.86f),
-                                modifier = Modifier.size(17.dp)
+                                tint = ClassicIvory.copy(alpha = 0.90f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    // Middle: Vertical Braun Phase Selector List
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BraunPhaseRow(
-                            label = "FOKUS",
-                            mins = "${settings.pomodoroFocusMinutes}m",
-                            selected = settings.focusTimerPhase == PomodoroPhase.FOCUS,
-                            accent = BraunSignalRed,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPhase(PomodoroPhase.FOCUS)
-                            }
-                        )
-                        BraunPhaseRow(
-                            label = "REHAT",
-                            mins = "${settings.pomodoroShortBreakMinutes}m",
-                            selected = settings.focusTimerPhase == PomodoroPhase.SHORT_BREAK,
-                            accent = BraunIceCyan,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPhase(PomodoroPhase.SHORT_BREAK)
-                            }
-                        )
-                        BraunPhaseRow(
-                            label = "PANJANG",
-                            mins = "${settings.pomodoroLongBreakMinutes}m",
-                            selected = settings.focusTimerPhase == PomodoroPhase.LONG_BREAK,
-                            accent = BraunWhite,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPhase(PomodoroPhase.LONG_BREAK)
-                            }
-                        )
-                    }
-
-                    // Bottom: Primary High-Contrast Console Controls
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (isIdle) {
+                    // Middle: Editorial Status, Session Pips & Minimalist Underlined Phase Tabs
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                BraunMiniButton(
-                                    label = "−5m",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onNudgeMinutes(-5)
-                                    }
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (ui.isRunning) secondHandColor else phaseAccent)
                                 )
-                                BraunMiniButton(
-                                    label = "+5m",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onNudgeMinutes(5)
-                                    }
+                                Text(
+                                    text = ui.statusHeadline,
+                                    color = ClassicIvory.copy(alpha = 0.92f),
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 2.6.sp
                                 )
                             }
+
+                            if (focusLabel.isNotEmpty()) {
+                                Text(
+                                    text = focusLabel,
+                                    color = ClassicChampagne.copy(alpha = 0.80f),
+                                    fontFamily = JakartaFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "SESI %02d / %02d".format(sessionsTodayCount, dailyGoal),
+                                    color = ClassicChampagne.copy(alpha = 0.78f),
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.6.sp
+                                )
+                                val shownDots = dailyGoal.coerceAtMost(6)
+                                val litDots = sessionsTodayCount.coerceAtMost(shownDots)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    for (i in 0 until shownDots) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.5.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (i < litDots) ClassicChampagne else ClassicIvory.copy(alpha = 0.18f)
+                                                )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .height(0.6.dp)
+                                .background(ClassicChampagne.copy(alpha = 0.20f))
+                        )
+
+                        // Calm Classic Underlined Phase Tabs (zero boxy rectangles!)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ClassicPhaseTab(
+                                title = "Fokus",
+                                mins = "${settings.pomodoroFocusMinutes}m",
+                                selected = settings.focusTimerPhase == PomodoroPhase.FOCUS,
+                                accent = ClassicChampagne,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectPhase(PomodoroPhase.FOCUS)
+                                }
+                            )
+                            ClassicPhaseTab(
+                                title = "Rehat",
+                                mins = "${settings.pomodoroShortBreakMinutes}m",
+                                selected = settings.focusTimerPhase == PomodoroPhase.SHORT_BREAK,
+                                accent = ClassicSage,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectPhase(PomodoroPhase.SHORT_BREAK)
+                                }
+                            )
+                            ClassicPhaseTab(
+                                title = "Panjang",
+                                mins = "${settings.pomodoroLongBreakMinutes}m",
+                                selected = settings.focusTimerPhase == PomodoroPhase.LONG_BREAK,
+                                accent = ClassicMoonstone,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectPhase(PomodoroPhase.LONG_BREAK)
+                                }
+                            )
+                        }
+                    }
+
+                    // Bottom: Tactile Vintage Watch-Crown Circular Transport Controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isIdle) {
+                            ClassicCrownGhostButton(
+                                label = "−5",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNudgeMinutes(-5)
+                                }
+                            )
                         } else {
-                            BraunMiniButton(
-                                label = "RESET",
-                                modifier = Modifier.fillMaxWidth(),
+                            ClassicCrownGhostButton(
+                                label = "↺",
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onResetTimer()
@@ -942,43 +909,533 @@ fun PomodoroLandscapeHome(
                             )
                         }
 
+                        // Hero Antique Champagne Circular Play / Pause Crown Button
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (ui.isRunning) Color.Transparent else signalAccent)
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(if (ui.isRunning) Color.Transparent else phaseAccent)
                                 .border(
-                                    width = if (ui.isRunning) 1.2.dp else 0.dp,
-                                    color = if (ui.isRunning) signalAccent else Color.Transparent,
-                                    shape = RoundedCornerShape(10.dp)
+                                    width = if (ui.isRunning) 1.5.dp else 0.dp,
+                                    color = if (ui.isRunning) phaseAccent else Color.Transparent,
+                                    shape = CircleShape
                                 )
                                 .clickable(onClick = toggleStartPause),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = when {
-                                    ui.isRunning -> "PAUSE"
-                                    ui.isPaused -> "RESUME"
-                                    else -> "START"
-                                },
-                                color = if (ui.isRunning) {
-                                    signalAccent
-                                } else if (signalAccent == BraunWhite) {
-                                    Color(0xFF060709)
-                                } else {
-                                    BraunWhite
-                                },
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 2.4.sp
+                            PlayPauseVectorGlyph(
+                                isPlaying = ui.isRunning,
+                                tint = if (ui.isRunning) phaseAccent else Color(0xFF14110E),
+                                modifier = Modifier.size(20.dp)
                             )
+                        }
+
+                        if (isIdle) {
+                            ClassicCrownGhostButton(
+                                label = "+5",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNudgeMinutes(5)
+                                }
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(ClassicIvory.copy(alpha = 0.05f))
+                                    .border(0.8.dp, ClassicChampagne.copy(alpha = 0.24f), CircleShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenPomodoroSettings()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_cat_pomodoro),
+                                    contentDescription = "Pengaturan Pomodoro",
+                                    tint = ClassicIvory.copy(alpha = 0.84f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Pure vector luxury mechanical analog Pomodoro dial:
+ * - Brushed antique gold metallic bezel + warm ebony enamel face
+ * - Classic "Chemin de Fer" railroad minute track + full upright 1..12 Serif numerals
+ * - Subtle countdown wedge swept back smoothly to 12 o'clock as minutes tick down
+ * - 3D-faceted ivory/gold Dauphine minute hand + vintage crimson lollipop sweep second hand
+ * - Recessed chamfered vintage 6-o'clock time aperture window
+ * - Zero per-frame Paint/Path allocations (all memoized) -> 0% standby CPU
+ */
+@Composable
+private fun ClassicAnalogWatchFace(
+    remainingSeconds: Int,
+    formattedTime: String,
+    sectorAccent: Color,
+    secondHandColor: Color,
+    isRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val cardinalNumPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = AndroidPaint.Align.CENTER
+            color = ClassicIvory.toArgb()
+        }
+    }
+    val minorNumPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            textAlign = AndroidPaint.Align.CENTER
+            color = ClassicIvory.copy(alpha = 0.84f).toArgb()
+        }
+    }
+    val brandPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = AndroidPaint.Align.CENTER
+            letterSpacing = 0.28f
+            color = ClassicChampagne.copy(alpha = 0.90f).toArgb()
+        }
+    }
+    val subBrandPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+            textAlign = AndroidPaint.Align.CENTER
+            letterSpacing = 0.22f
+            color = ClassicIvory.copy(alpha = 0.42f).toArgb()
+        }
+    }
+    val apertureTextPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = AndroidPaint.Align.CENTER
+            letterSpacing = 0.10f
+            color = ClassicIvory.copy(alpha = 0.94f).toArgb()
+        }
+    }
+    val shadowPath = remember { Path() }
+    val leftFacetPath = remember { Path() }
+    val rightFacetPath = remember { Path() }
+
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outerR = size.minDimension / 2f
+        val caseR = outerR * 0.955f
+        val bezelInnerR = caseR * 0.932f
+        val dialR = bezelInnerR * 0.985f
+
+        // 1. Soft Ambient Watch Case Shadow on Walnut Desk
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.78f to Color.Black.copy(alpha = 0.62f),
+                0.93f to Color.Black.copy(alpha = 0.24f),
+                1.00f to Color.Transparent,
+                center = Offset(cx, cy + 3.dp.toPx()),
+                radius = outerR
+            ),
+            radius = outerR,
+            center = Offset(cx, cy + 3.dp.toPx())
+        )
+
+        // 2. Brushed Antique Champagne-Gold Metallic Case Bezel
+        drawCircle(
+            brush = Brush.sweepGradient(
+                colors = listOf(
+                    Color(0xFFD8B77C),
+                    Color(0xFF8B6D3A),
+                    Color(0xFFF3DDA8),
+                    Color(0xFF6E5429),
+                    Color(0xFFCDA769),
+                    Color(0xFF937440),
+                    Color(0xFFE9CE97),
+                    Color(0xFF695027),
+                    Color(0xFFD8B77C)
+                ),
+                center = Offset(cx, cy)
+            ),
+            radius = caseR,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = Color(0xFFFBECC8).copy(alpha = 0.45f),
+            radius = caseR - 0.5.dp.toPx(),
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.9.dp.toPx())
+        )
+        // Stepped recessed inner bezel lip
+        drawCircle(
+            color = Color(0xFF14110E),
+            radius = bezelInnerR + 1.2.dp.toPx(),
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.6.dp.toPx())
+        )
+        drawCircle(
+            color = ClassicChampagne.copy(alpha = 0.48f),
+            radius = bezelInnerR,
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.75.dp.toPx())
+        )
+
+        // 3. Deep Warm Ebony-Charcoal Enamel Dial Face + Subtle Guilloché Center Ring
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.00f to Color(0xFF231F1B),
+                0.56f to Color(0xFF151210),
+                1.00f to Color(0xFF0A0908),
+                center = Offset(cx, cy),
+                radius = dialR
+            ),
+            radius = dialR,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = ClassicChampagne.copy(alpha = 0.09f),
+            radius = dialR * 0.57f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.75.dp.toPx())
+        )
+
+        // 4. Mechanical Countdown Wedge Sector (sweeps clockwise from 12 o'clock to remaining minutes)
+        val clampedSec = remainingSeconds.coerceAtMost(3600)
+        val sweepDeg = (clampedSec / 3600f) * 360f
+        if (sweepDeg > 0.25f) {
+            val sectorR = dialR * 0.872f
+            drawArc(
+                brush = Brush.radialGradient(
+                    0.00f to sectorAccent.copy(alpha = if (isRunning) 0.10f else 0.06f),
+                    0.72f to sectorAccent.copy(alpha = if (isRunning) 0.22f else 0.15f),
+                    1.00f to sectorAccent.copy(alpha = if (isRunning) 0.28f else 0.19f),
+                    center = Offset(cx, cy),
+                    radius = sectorR
+                ),
+                startAngle = -90f,
+                sweepAngle = sweepDeg,
+                useCenter = true,
+                topLeft = Offset(cx - sectorR, cy - sectorR),
+                size = Size(sectorR * 2f, sectorR * 2f)
+            )
+            // Crisp glowing progress arc nestled inside the railroad track
+            val trackMidR = dialR * 0.905f
+            drawArc(
+                color = sectorAccent.copy(alpha = if (isRunning) 0.88f else 0.62f),
+                startAngle = -90f,
+                sweepAngle = sweepDeg,
+                useCenter = false,
+                topLeft = Offset(cx - trackMidR, cy - trackMidR),
+                size = Size(trackMidR * 2f, trackMidR * 2f),
+                style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Butt)
+            )
+        }
+
+        // 5. Classic "Chemin de Fer" (Railroad) Outer Minute Track
+        val railOuterR = dialR * 0.935f
+        val railInnerR = dialR * 0.875f
+        drawCircle(
+            color = ClassicIvory.copy(alpha = 0.24f),
+            radius = railOuterR,
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.7.dp.toPx())
+        )
+        drawCircle(
+            color = ClassicIvory.copy(alpha = 0.20f),
+            radius = railInnerR,
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.7.dp.toPx())
+        )
+
+        for (i in 0 until 60) {
+            val rad = Math.toRadians(i * 6.0 - 90.0)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            val isCardinal = i % 15 == 0
+            val isFiveMin = i % 5 == 0
+
+            val tickColor = when {
+                isCardinal -> ClassicChampagne
+                isFiveMin -> ClassicIvory.copy(alpha = 0.84f)
+                else -> ClassicIvory.copy(alpha = 0.34f)
+            }
+            val strokeW = when {
+                isCardinal -> 2.1.dp.toPx()
+                isFiveMin -> 1.4.dp.toPx()
+                else -> 0.75.dp.toPx()
+            }
+            drawLine(
+                color = tickColor,
+                start = Offset(cx + cosA * railInnerR, cy + sinA * railInnerR),
+                end = Offset(cx + cosA * railOuterR, cy + sinA * railOuterR),
+                strokeWidth = strokeW,
+                cap = StrokeCap.Butt
+            )
+            // Classic lume/gold pip just inside every 5-minute mark
+            if (isFiveMin) {
+                val pipR = dialR * 0.842f
+                drawCircle(
+                    color = if (isCardinal) ClassicChampagne else ClassicIvory.copy(alpha = 0.56f),
+                    radius = if (isCardinal) 2.2.dp.toPx() else 1.3.dp.toPx(),
+                    center = Offset(cx + cosA * pipR, cy + sinA * pipR)
+                )
+            }
+        }
+
+        // 6. Full Upright Classic Serif Numerals (12, 1..11) + Watchmaker Signatures + 6-o'clock Aperture
+        val apertureW = dialR * 0.52f
+        val apertureH = dialR * 0.195f
+        val apertureLeft = cx - apertureW / 2f
+        val apertureTop = cy + dialR * 0.255f
+        val apertureCorner = CornerRadius(3.5.dp.toPx(), 3.5.dp.toPx())
+
+        // Recessed chamfered vintage 6-o'clock time window (drawn underneath hands like a real timepiece!)
+        drawRoundRect(
+            color = Color(0xFF080706),
+            topLeft = Offset(apertureLeft, apertureTop),
+            size = Size(apertureW, apertureH),
+            cornerRadius = apertureCorner
+        )
+        drawRoundRect(
+            color = ClassicChampagne.copy(alpha = 0.50f),
+            topLeft = Offset(apertureLeft, apertureTop),
+            size = Size(apertureW, apertureH),
+            cornerRadius = apertureCorner,
+            style = Stroke(width = 0.85.dp.toPx())
+        )
+
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+
+            cardinalNumPaint.textSize = dialR * 0.152f
+            minorNumPaint.textSize = dialR * 0.120f
+            val cardFm = cardinalNumPaint.fontMetrics
+            val minorFm = minorNumPaint.fontMetrics
+            val numR = dialR * 0.720f
+
+            for (h in 1..12) {
+                val rad = Math.toRadians(h * 30.0 - 90.0)
+                val isCardinal = h % 3 == 0
+                val paint = if (isCardinal) cardinalNumPaint else minorNumPaint
+                val fm = if (isCardinal) cardFm else minorFm
+                val nx = cx + cos(rad).toFloat() * numR
+                val ny = cy + sin(rad).toFloat() * numR - (fm.ascent + fm.descent) / 2f
+                native.drawText(h.toString(), nx, ny, paint)
+            }
+
+            // 12 o'clock Horological Signature
+            brandPaint.textSize = dialR * 0.088f
+            val bFm = brandPaint.fontMetrics
+            native.drawText(
+                "FOKUS",
+                cx,
+                cy - dialR * 0.34f - (bFm.ascent + bFm.descent) / 2f,
+                brandPaint
+            )
+            subBrandPaint.textSize = dialR * 0.052f
+            val sbFm = subBrandPaint.fontMetrics
+            native.drawText(
+                "ANALOG KLASIK",
+                cx,
+                cy - dialR * 0.235f - (sbFm.ascent + sbFm.descent) / 2f,
+                subBrandPaint
+            )
+
+            // Exact Countdown inside 6-o'clock Recessed Window
+            apertureTextPaint.textSize = dialR * 0.118f
+            val apFm = apertureTextPaint.fontMetrics
+            native.drawText(
+                formattedTime,
+                cx,
+                apertureTop + apertureH / 2f - (apFm.ascent + apFm.descent) / 2f,
+                apertureTextPaint
+            )
+        }
+
+        // 7. 3D-Faceted Classic Dauphine Minute Hand (points to exact remaining minutes!)
+        val remMins = if (remainingSeconds >= 3600 && remainingSeconds % 3600 == 0) {
+            60f
+        } else {
+            (remainingSeconds % 3600) / 60f
+        }
+        val minRad = Math.toRadians((remMins / 60.0) * 360.0 - 90.0)
+        val ux = cos(minRad).toFloat()
+        val uy = sin(minRad).toFloat()
+        val px = -uy
+        val py = ux
+
+        val tipLen = dialR * 0.775f
+        val tailLen = dialR * 0.165f
+        val halfW = dialR * 0.045f
+
+        val tipX = cx + ux * tipLen
+        val tipY = cy + uy * tipLen
+        val tailX = cx - ux * tailLen
+        val tailY = cy - uy * tailLen
+        val leftX = cx + px * halfW
+        val leftY = cy + py * halfW
+        val rightX = cx - px * halfW
+        val rightY = cy - py * halfW
+
+        // Soft drop shadow beneath Dauphine minute hand
+        val shX = 1.8.dp.toPx()
+        val shY = 2.6.dp.toPx()
+        shadowPath.reset()
+        shadowPath.moveTo(tipX + shX, tipY + shY)
+        shadowPath.lineTo(leftX + shX, leftY + shY)
+        shadowPath.lineTo(tailX + shX, tailY + shY)
+        shadowPath.lineTo(rightX + shX, rightY + shY)
+        shadowPath.close()
+        drawPath(path = shadowPath, color = Color.Black.copy(alpha = 0.45f))
+
+        // Bright lit ivory-champagne facet
+        leftFacetPath.reset()
+        leftFacetPath.moveTo(tipX, tipY)
+        leftFacetPath.lineTo(leftX, leftY)
+        leftFacetPath.lineTo(tailX, tailY)
+        leftFacetPath.close()
+        drawPath(path = leftFacetPath, color = Color(0xFFFAF3E4))
+
+        // Shaded antique gold facet (creates unmistakable 3D watchmaking depth!)
+        rightFacetPath.reset()
+        rightFacetPath.moveTo(tipX, tipY)
+        rightFacetPath.lineTo(rightX, rightY)
+        rightFacetPath.lineTo(tailX, tailY)
+        rightFacetPath.close()
+        drawPath(path = rightFacetPath, color = Color(0xFFC4A060))
+
+        // 8. Classic Vintage Slender Sweep Second Hand with Open Circular Lollipop Counterbalance
+        val remSecs = remainingSeconds % 60
+        val secRad = Math.toRadians((remSecs / 60.0) * 360.0 - 90.0)
+        val sx = cos(secRad).toFloat()
+        val sy = sin(secRad).toFloat()
+        val secTipX = cx + sx * dialR * 0.865f
+        val secTipY = cy + sy * dialR * 0.865f
+        val secTailX = cx - sx * dialR * 0.225f
+        val secTailY = cy - sy * dialR * 0.225f
+        val ringCenterX = cx - sx * dialR * 0.145f
+        val ringCenterY = cy - sy * dialR * 0.145f
+
+        val secShX = 1.4.dp.toPx()
+        val secShY = 2.0.dp.toPx()
+        drawLine(
+            color = Color.Black.copy(alpha = 0.42f),
+            start = Offset(secTailX + secShX, secTailY + secShY),
+            end = Offset(secTipX + secShX, secTipY + secShY),
+            strokeWidth = 1.8.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = secondHandColor,
+            start = Offset(secTailX, secTailY),
+            end = Offset(secTipX, secTipY),
+            strokeWidth = 1.55.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = Color(0xFF141210),
+            radius = 3.8.dp.toPx(),
+            center = Offset(ringCenterX, ringCenterY)
+        )
+        drawCircle(
+            color = secondHandColor,
+            radius = 3.8.dp.toPx(),
+            center = Offset(ringCenterX, ringCenterY),
+            style = Stroke(width = 1.55.dp.toPx())
+        )
+
+        // 9. Polished Multi-Layer Antique Gold Center Pinion Cap
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.45f),
+            radius = 6.4.dp.toPx(),
+            center = Offset(cx + 0.8.dp.toPx(), cy + 1.2.dp.toPx())
+        )
+        drawCircle(
+            color = ClassicBrassDark,
+            radius = 6.0.dp.toPx(),
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = ClassicChampagne,
+            radius = 4.3.dp.toPx(),
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = Color(0xFF1A1612),
+            radius = 1.7.dp.toPx(),
+            center = Offset(cx, cy)
+        )
+    }
+}
+
+@Composable
+private fun ClassicPhaseTab(
+    title: String,
+    mins: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            color = if (selected) ClassicIvory else ClassicIvory.copy(alpha = 0.44f),
+            fontFamily = FontFamily.Serif,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
+        Text(
+            text = mins,
+            color = if (selected) accent else ClassicIvory.copy(alpha = 0.34f),
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp
+        )
+        Box(
+            modifier = Modifier
+                .width(if (selected) 24.dp else 8.dp)
+                .height(1.8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (selected) accent else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun ClassicCrownGhostButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(ClassicIvory.copy(alpha = 0.05f))
+            .border(0.8.dp, ClassicChampagne.copy(alpha = 0.28f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = ClassicIvory.copy(alpha = 0.88f),
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -1072,79 +1529,5 @@ private fun PlayPauseVectorGlyph(
             }
             drawPath(path = path, color = tint)
         }
-    }
-}
-
-@Composable
-private fun BraunPhaseRow(
-    label: String,
-    mins: String,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) BraunWhite.copy(alpha = 0.08f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (selected) accent else BraunWhite.copy(alpha = 0.18f))
-            )
-            Text(
-                text = label,
-                color = if (selected) BraunWhite else BraunWhite.copy(alpha = 0.46f),
-                fontFamily = SpaceGroteskFontFamily,
-                fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                letterSpacing = 1.4.sp
-            )
-        }
-        Text(
-            text = mins,
-            color = if (selected) accent else BraunWhite.copy(alpha = 0.36f),
-            fontFamily = SpaceGroteskFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-private fun BraunMiniButton(
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(BraunWhite.copy(alpha = 0.07f))
-            .border(0.8.dp, BraunWhite.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = BraunWhite.copy(alpha = 0.84f),
-            fontFamily = SpaceGroteskFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.0.sp
-        )
     }
 }
