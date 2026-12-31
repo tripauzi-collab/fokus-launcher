@@ -26,6 +26,14 @@ enum class LauncherTemplate(
     OBSIDIAN_PEAK(
         label = "Obsidian Peak",
         subtitle = "Puncak gunung obsidian gelap, jam Swiss kontras tebal-tipis, list fokus"
+    ),
+    CUPERTINO_GLASS(
+        label = "Cupertino Glass",
+        subtitle = "Jam raksasa efek Apple Liquid Glass ala Lock Screen iPhone, dock kaca monokrom"
+    ),
+    TITANIUM_DECK(
+        label = "Titanium Deck",
+        subtitle = "Kapsul Dynamic & bento widget kaca monokrom ala iPhone Pro Titanium, minimalis"
     )
 }
 
@@ -259,6 +267,22 @@ class LauncherPreferences(context: Context) {
                 wallpaperDimAlpha = 0.0f
             )
             LauncherTemplate.OBSIDIAN_PEAK -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.MONO,
+                useBuiltInWallpaper = true,
+                showAppIcons = true,
+                wallpaperDimAlpha = 0.0f
+            )
+            LauncherTemplate.CUPERTINO_GLASS -> current.copy(
+                template = template,
+                themeMode = ThemeMode.AMOLED,
+                accentPreset = AccentPreset.MONO,
+                useBuiltInWallpaper = true,
+                showAppIcons = true,
+                wallpaperDimAlpha = 0.0f
+            )
+            LauncherTemplate.TITANIUM_DECK -> current.copy(
                 template = template,
                 themeMode = ThemeMode.AMOLED,
                 accentPreset = AccentPreset.MONO,

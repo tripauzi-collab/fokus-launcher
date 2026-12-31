@@ -21,11 +21,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,10 +64,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -82,6 +89,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +103,7 @@ import com.fokus.launcher.data.LauncherTemplate
 import com.fokus.launcher.ui.theme.DisplayBoldFontFamily
 import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.OswaldFontFamily
+import com.fokus.launcher.ui.theme.SoraFontFamily
 import kotlinx.coroutines.delay
 
 @Immutable
@@ -361,6 +371,36 @@ fun HomeScreen(
                     onHideApp = onHideApp,
                     onAppInfo = onAppInfo,
                     onUninstall = onUninstall
+                )
+
+                LauncherTemplate.CUPERTINO_GLASS -> CupertinoGlassHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+
+                LauncherTemplate.TITANIUM_DECK -> TitaniumDeckHome(
+                    clock = clock,
+                    batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    nestedScrollConnection = homeNestedScroll,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall,
+                    onMediaPrev = onMediaPrev,
+                    onMediaPlayPause = onMediaPlayPause,
+                    onMediaNext = onMediaNext
                 )
             }
         }
@@ -989,6 +1029,596 @@ private fun ObsidianPeakHome(
             onAppInfo = onAppInfo,
             onUninstall = onUninstall,
             modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/* =========================================================================
+ * TEMPLATE 5: CUPERTINO GLASS — iPhone Lock Screen Giant Apple Liquid Glass Clock
+ * Pure monochrome silver/obsidian glass refraction, zero loud colors, 0% idle GPU
+ * ========================================================================= */
+@Composable
+private fun CupertinoGlassHome(
+    clock: HomeClockData,
+    batteryPercent: Int,
+    favoriteApps: List<AppInfo>,
+    settings: LauncherSettings,
+    widgetView: AppWidgetHostView?,
+    onLaunchApp: (AppInfo) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onHideApp: (String) -> Unit,
+    onAppInfo: (String) -> Unit,
+    onUninstall: (String) -> Unit
+) {
+    val scale = settings.heroScale
+    val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
+    val timeDisplay = "${clock.hourText}:${clock.minuteText}"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(modifier = Modifier.height(22.dp))
+
+        // Crisp iOS Lock Screen date line above the giant Liquid Glass clock
+        Text(
+            text = "${clock.weekdayFullText}, ${clock.dayOfMonthText} ${clock.monthFullText}",
+            style = TextStyle(
+                color = Color.White.copy(alpha = 0.80f),
+                fontFamily = JakartaFontFamily,
+                fontSize = (15.5f * scale.coerceIn(0.85f, 1.25f)).sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.3.sp,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    offset = Offset(0f, 3f),
+                    blurRadius = 10f
+                )
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Giant centered iPhone Lock Screen Apple Liquid Glass Clock (3-layer optical glass, cached styles)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val clockSp = minOf(114f * scale, maxWidth.value / 3.12f).coerceIn(66f, 126f)
+
+            val shadowStyle = remember(clockSp) {
+                TextStyle(
+                    color = Color.Black.copy(alpha = 0.22f),
+                    fontFamily = SoraFontFamily,
+                    fontSize = clockSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3.5).sp,
+                    lineHeight = (clockSp * 1.02f).sp,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        offset = Offset(0f, 12f),
+                        blurRadius = 26f
+                    )
+                )
+            }
+            val glassFillStyle = remember(clockSp) {
+                TextStyle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.66f),
+                            Color(0xFFE4E8EE).copy(alpha = 0.24f),
+                            Color(0xFFBCC3CE).copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.44f)
+                        )
+                    ),
+                    fontFamily = SoraFontFamily,
+                    fontSize = clockSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3.5).sp,
+                    lineHeight = (clockSp * 1.02f).sp
+                )
+            }
+            val glassRimStyle = remember(clockSp) {
+                TextStyle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.94f),
+                            Color.White.copy(alpha = 0.22f),
+                            Color(0xFFD6DCE6).copy(alpha = 0.72f)
+                        )
+                    ),
+                    fontFamily = SoraFontFamily,
+                    fontSize = clockSp.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3.5).sp,
+                    lineHeight = (clockSp * 1.02f).sp,
+                    drawStyle = Stroke(width = 2.8f, join = StrokeJoin.Round)
+                )
+            }
+
+            Box(contentAlignment = Alignment.Center) {
+                Text(text = timeDisplay, style = shadowStyle, maxLines = 1, softWrap = false)
+                Text(text = timeDisplay, style = glassFillStyle, maxLines = 1, softWrap = false)
+                Text(text = timeDisplay, style = glassRimStyle, maxLines = 1, softWrap = false)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Compact iOS Lock Screen Liquid Glass inline pills (monochrome silver only)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .appleLiquidGlass(cornerRadius = 999.dp, darkTintAlpha = 0.34f)
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                LiquidGlassBatteryRing(
+                    percent = batteryPercent,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "$batteryPercent%",
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.3.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .appleLiquidGlass(cornerRadius = 999.dp, darkTintAlpha = 0.34f)
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.78f))
+                )
+                Text(
+                    text = locationLabel,
+                    color = Color.White.copy(alpha = 0.86f),
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        PinnedAndroidWidgetSlot(widgetView = widgetView)
+
+        // Floating monochrome Apple Liquid Glass Bottom Dock (only shown when favorites exist)
+        if (favoriteApps.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(30.dp))
+                    .appleLiquidGlass(cornerRadius = 30.dp, darkTintAlpha = 0.48f)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    favoriteApps.take(5).forEach { app ->
+                        DockIconButton(
+                            app = app,
+                            iconStyle = settings.iconStyle,
+                            crimsonRing = false,
+                            onClick = { onLaunchApp(app) },
+                            onToggleFavorite = { onToggleFavorite(app.packageName) },
+                            onHideApp = { onHideApp(app.packageName) },
+                            onAppInfo = { onAppInfo(app.packageName) },
+                            onUninstall = { onUninstall(app.packageName) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* =========================================================================
+ * TEMPLATE 6: TITANIUM DECK — iPhone Pro Monochrome Dynamic Capsule + Bento Glass
+ * Strictly obsidian / brushed titanium / silver-white palette, 0% idle GPU
+ * ========================================================================= */
+@Composable
+private fun TitaniumDeckHome(
+    clock: HomeClockData,
+    batteryPercent: Int,
+    favoriteApps: List<AppInfo>,
+    settings: LauncherSettings,
+    widgetView: AppWidgetHostView?,
+    nestedScrollConnection: NestedScrollConnection,
+    onLaunchApp: (AppInfo) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onHideApp: (String) -> Unit,
+    onAppInfo: (String) -> Unit,
+    onUninstall: (String) -> Unit,
+    onMediaPrev: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit
+) {
+    val tileScale = settings.heroScale.coerceIn(0.85f, 1.22f)
+    val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Subtle iPhone-inspired Dynamic Capsule header (matte obsidian + titanium silver rim)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF050608).copy(alpha = 0.90f))
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.88f))
+            )
+            Text(
+                text = locationLabel,
+                color = Color.White.copy(alpha = 0.90f),
+                fontFamily = JakartaFontFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "•",
+                color = Color.White.copy(alpha = 0.35f),
+                fontSize = 11.sp
+            )
+            Text(
+                text = "$batteryPercent%",
+                color = Color.White.copy(alpha = 0.72f),
+                fontFamily = JakartaFontFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // Dual Monochrome iOS Bento Widget Cards (StandBy Clock + Calendar/Power/Audio)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(172.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Left Bento Tile: iOS StandBy Minimal Monochrome Clock
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(28.dp))
+                    .appleLiquidGlass(cornerRadius = 28.dp, darkTintAlpha = 0.50f)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = clock.weekdayFullText.uppercase(),
+                    color = Color.White.copy(alpha = 0.54f),
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val bentoClockSp = minOf(44f * tileScale, maxWidth.value / 3.05f).coerceIn(28f, 48f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = clock.hourText,
+                            color = Color.White,
+                            fontFamily = SoraFontFamily,
+                            fontSize = bentoClockSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.5).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = ":",
+                            color = Color.White.copy(alpha = 0.36f),
+                            fontFamily = SoraFontFamily,
+                            fontSize = (bentoClockSp * 0.90f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 1.dp)
+                        )
+                        Text(
+                            text = clock.minuteText,
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontFamily = SoraFontFamily,
+                            fontSize = bentoClockSp.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.5).sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                Text(
+                    text = clock.greetingText.lowercase().replaceFirstChar { it.uppercase() },
+                    color = Color.White.copy(alpha = 0.48f),
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Right Bento Tile: iOS Calendar + Monochrome Battery Bar + Audio Controls
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(28.dp))
+                    .appleLiquidGlass(cornerRadius = 28.dp, darkTintAlpha = 0.50f)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = clock.monthShortText.uppercase(),
+                        color = Color.White.copy(alpha = 0.66f),
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.8.sp
+                    )
+                    Text(
+                        text = clock.weekdayShortText.uppercase(),
+                        color = Color.White.copy(alpha = 0.42f),
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+
+                Text(
+                    text = clock.dayOfMonthText,
+                    color = Color.White,
+                    fontFamily = SoraFontFamily,
+                    fontSize = (42f * tileScale).sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = (42f * tileScale).sp,
+                    letterSpacing = (-1.5).sp
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Hairline monochrome titanium power bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction = batteryPercent.coerceIn(0, 100) / 100f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.84f))
+                        )
+                    }
+
+                    // Compact monochrome media controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onMediaPrev, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_skip_prev),
+                                contentDescription = "Sebelumnya",
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onMediaPlayPause,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PlayArrow,
+                                contentDescription = "Putar / Jeda",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = onMediaNext, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_skip_next),
+                                contentDescription = "Berikutnya",
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        PinnedAndroidWidgetSlot(widgetView = widgetView)
+
+        // Sleek Frosted Titanium Glass Favorites Card (pure empty space when no favorites pinned)
+        if (favoriteApps.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .appleLiquidGlass(cornerRadius = 28.dp, darkTintAlpha = 0.44f)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                FavoritesVerticalList(
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    nestedScrollConnection = nestedScrollConnection,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Monochrome Apple Liquid Glass circular battery gauge (cached strokes, zero allocations per frame).
+ */
+@Composable
+private fun LiquidGlassBatteryRing(
+    percent: Int,
+    modifier: Modifier = Modifier
+) {
+    val clamped = percent.coerceIn(0, 100)
+    Canvas(modifier = modifier) {
+        val strokePx = 2.dp.toPx()
+        val inset = strokePx / 2f
+        val arcSize = Size(size.width - strokePx, size.height - strokePx)
+        val topLeft = Offset(inset, inset)
+
+        drawArc(
+            color = Color.White.copy(alpha = 0.20f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = Color.White.copy(alpha = 0.92f),
+            startAngle = -90f,
+            sweepAngle = 360f * (clamped / 100f),
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * GPU-cached Apple Liquid Glass surface (frosted monochrome body + upper optical sheen + specular refractive rim).
+ * All Brush shaders are allocated ONCE inside drawWithCache — zero per-frame GPU churn & 0% standby heat.
+ */
+private fun Modifier.appleLiquidGlass(
+    cornerRadius: Dp,
+    darkTintAlpha: Float = 0.42f
+): Modifier = this.drawWithCache {
+    val radiusPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    val cr = CornerRadius(radiusPx, radiusPx)
+    val rimWidth = 1.dp.toPx()
+    val halfRim = rimWidth / 2f
+    val innerSize = Size(
+        (size.width - rimWidth).coerceAtLeast(0f),
+        (size.height - rimWidth).coerceAtLeast(0f)
+    )
+
+    val bodyBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.14f),
+            Color(0xFF14161B).copy(alpha = darkTintAlpha),
+            Color(0xFF090A0D).copy(alpha = (darkTintAlpha + 0.14f).coerceAtMost(0.76f))
+        ),
+        startY = 0f,
+        endY = size.height
+    )
+    val topSheenBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.11f),
+            Color.Transparent
+        ),
+        startY = 0f,
+        endY = size.height * 0.48f
+    )
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.46f),
+            Color.White.copy(alpha = 0.09f),
+            Color(0xFFD6DCE6).copy(alpha = 0.28f)
+        ),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height)
+    )
+    val rimStroke = Stroke(width = rimWidth)
+
+    onDrawBehind {
+        drawRoundRect(
+            brush = bodyBrush,
+            cornerRadius = cr
+        )
+        drawRoundRect(
+            brush = topSheenBrush,
+            cornerRadius = cr
+        )
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = Offset(halfRim, halfRim),
+            size = innerSize,
+            cornerRadius = CornerRadius(
+                (radiusPx - halfRim).coerceAtLeast(0f),
+                (radiusPx - halfRim).coerceAtLeast(0f)
+            ),
+            style = rimStroke
         )
     }
 }

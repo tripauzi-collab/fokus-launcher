@@ -396,7 +396,7 @@ private fun SettingsHubPage(
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_template,
                 title = "Template & Wallpaper",
-                subtitle = "${settings.template.label} • 4 desain editorial + personalisasi nama",
+                subtitle = "${settings.template.label} • ${LauncherTemplate.entries.size} desain editorial + personalisasi nama",
                 onClick = { onOpenPage(SettingsPage.TEMPLATES) }
             )
         }
@@ -500,7 +500,7 @@ private fun TemplatesSubPage(
             }
         }
 
-        item { SectionLabel("PILIH TEMPLATE (4 DESAIN)") }
+        item { SectionLabel("PILIH TEMPLATE (${LauncherTemplate.entries.size} DESAIN)") }
 
         items(LauncherTemplate.entries.size) { index ->
             val template = LauncherTemplate.entries[index]
@@ -1718,6 +1718,8 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
     LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
     LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
+    LauncherTemplate.CUPERTINO_GLASS -> R.drawable.bg_cupertino_glass
+    LauncherTemplate.TITANIUM_DECK -> R.drawable.bg_titanium_deck
 }
 
 @Composable

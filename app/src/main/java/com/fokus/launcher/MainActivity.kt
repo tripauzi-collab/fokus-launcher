@@ -361,6 +361,8 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
                             LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
+                            LauncherTemplate.CUPERTINO_GLASS -> R.drawable.bg_cupertino_glass
+                            LauncherTemplate.TITANIUM_DECK -> R.drawable.bg_titanium_deck
                         }
                         Crossfade(
                             targetState = bgRes,
