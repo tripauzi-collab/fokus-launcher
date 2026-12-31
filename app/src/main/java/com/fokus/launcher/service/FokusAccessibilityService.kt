@@ -1,17 +1,34 @@
 package com.fokus.launcher.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 
 class FokusAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var edgeGestureManager: EdgeGestureOverlayManager? = null
+    private var isScreenReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    runCatching { edgeGestureManager?.setScreenInteractive(false) }
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    runCatching { edgeGestureManager?.setScreenInteractive(true) }
+                }
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -23,6 +40,20 @@ class FokusAccessibilityService : AccessibilityService() {
                 onHome = { performHome() },
                 onRecents = { performRecents() }
             )
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val interactiveNow = pm?.isInteractive ?: true
+            edgeGestureManager?.setScreenInteractive(interactiveNow)
+
+            if (!isScreenReceiverRegistered) {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+                registerReceiver(screenReceiver, filter)
+                isScreenReceiverRegistered = true
+            }
+
             // Defer overlay attach until AccessibilityManager finishes binding cleanly
             mainHandler.post {
                 runCatching { syncOverlayFromPrefs() }
@@ -39,19 +70,24 @@ class FokusAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        mainHandler.removeCallbacksAndMessages(null)
-        runCatching { edgeGestureManager?.detach() }
-        edgeGestureManager = null
-        instance = null
+        cleanupService()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        cleanupService()
+        super.onDestroy()
+    }
+
+    private fun cleanupService() {
         mainHandler.removeCallbacksAndMessages(null)
+        if (isScreenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            isScreenReceiverRegistered = false
+        }
         runCatching { edgeGestureManager?.detach() }
         edgeGestureManager = null
         instance = null
-        super.onDestroy()
     }
 
     fun syncOverlayFromPrefs() {

@@ -16,8 +16,6 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
@@ -112,7 +110,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var batteryManager: BatteryManager
     private var cameraManager: CameraManager? = null
     private var torchCameraId: String? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
@@ -135,10 +132,9 @@ class MainActivity : ComponentActivity() {
     private var isGlobalNavBarHidden by mutableStateOf(false)
 
     // Standby safety guards — zero background CPU/wakeups while paused or screen off
-    private var isActivityResumed = false
+    private var isActivityResumed by mutableStateOf(false)
     private var isTimeReceiverRegistered = false
     private var isWidgetHostListening = false
-    private var isTorchCallbackRegistered = false
     private var packagesDirty = false
 
     // In-app updater state
@@ -205,14 +201,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val torchCallback = object : CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
-            if (cameraId == torchCameraId || torchCameraId == null) {
-                isFlashlightOn = enabled
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -231,8 +219,6 @@ class MainActivity : ComponentActivity() {
         appWidgetManager = AppWidgetManager.getInstance(applicationContext)
         appWidgetHost = AppWidgetHost(applicationContext, APPWIDGET_HOST_ID)
         batteryManager = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        cameraManager = runCatching { getSystemService(Context.CAMERA_SERVICE) as CameraManager }.getOrNull()
-        torchCameraId = resolveBackFlashCameraId()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -475,6 +461,7 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = dimModifier) {
                         HomeScreen(
                             clock = clock,
+                            isActivityResumed = isActivityResumed && isHomeActive,
                             batteryPercent = batteryPercent,
                             focusTimerRemainingMins = focusTimerRemainingMins,
                             focusSessionsTodayCount = focusSessionsTodayCount,
@@ -721,6 +708,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             FocusHubSheet(
                                 settings = settings,
+                                isActivityResumed = isActivityResumed,
                                 savedTodayCount = savedTodayCount,
                                 isFlashlightOn = isFlashlightOn,
                                 onAddTask = { preferences.addFocusTask(it) },
@@ -1018,13 +1006,6 @@ class MainActivity : ComponentActivity() {
                 isWidgetHostListening = true
             }
         }
-
-        if (!isTorchCallbackRegistered && cameraManager != null) {
-            runCatching {
-                cameraManager?.registerTorchCallback(torchCallback, mainHandler)
-                isTorchCallbackRegistered = true
-            }
-        }
     }
 
     override fun onPause() {
@@ -1045,10 +1026,6 @@ class MainActivity : ComponentActivity() {
         if (isWidgetHostListening) {
             runCatching { appWidgetHost.stopListening() }
             isWidgetHostListening = false
-        }
-        if (isTorchCallbackRegistered) {
-            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
-            isTorchCallbackRegistered = false
         }
     }
 
@@ -1089,7 +1066,9 @@ class MainActivity : ComponentActivity() {
     }.getOrNull()
 
     private fun toggleFlashlight() {
-        val cm = cameraManager ?: return
+        val cm = cameraManager ?: runCatching {
+            getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        }.getOrNull()?.also { cameraManager = it } ?: return
         val id = torchCameraId ?: resolveBackFlashCameraId()?.also { torchCameraId = it } ?: return
         val next = !isFlashlightOn
         runCatching {

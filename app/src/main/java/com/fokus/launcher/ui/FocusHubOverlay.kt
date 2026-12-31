@@ -263,6 +263,7 @@ fun MindfulPauseOverlay(
 @Composable
 fun FocusHubSheet(
     settings: LauncherSettings,
+    isActivityResumed: Boolean,
     savedTodayCount: Int,
     isFlashlightOn: Boolean,
     onAddTask: (String) -> Unit,
@@ -281,9 +282,9 @@ fun FocusHubSheet(
     val timerActive = settings.focusTimerEndMillis > nowMs
     val remainingMs = (settings.focusTimerEndMillis - nowMs).coerceAtLeast(0L)
 
-    // Only ticks 1x/sec while THIS sheet is open AND timer is actively counting down!
-    LaunchedEffect(settings.focusTimerEndMillis) {
-        if (settings.focusTimerEndMillis > System.currentTimeMillis()) {
+    // Strict thermal guard: ONLY ticks 1x/sec while Activity is resumed AND this sheet is open AND timer active!
+    LaunchedEffect(settings.focusTimerEndMillis, isActivityResumed) {
+        if (isActivityResumed && settings.focusTimerEndMillis > System.currentTimeMillis()) {
             while (true) {
                 val cur = System.currentTimeMillis()
                 nowMs = cur

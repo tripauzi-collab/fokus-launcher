@@ -69,6 +69,7 @@ private val StudioBreakAmber = Color(0xFFF5B971)
 @Composable
 fun FocusStudioHome(
     clock: HomeClockData,
+    isActivityResumed: Boolean,
     sessionsTodayCount: Int,
     favoriteApps: List<AppInfo>,
     settings: LauncherSettings,
@@ -103,9 +104,10 @@ fun FocusStudioHome(
     val pausedRemaining = settings.focusTimerPausedRemainingMs
     val totalMs = (settings.focusTimerTotalMinutes.coerceIn(1, 120) * 60_000L)
 
-    // Tick ONLY while a timer is genuinely running on screen (0% CPU when idle/paused/screen-off!)
-    LaunchedEffect(endMillis) {
-        if (endMillis > 0L) {
+    // Strict thermal guard: ONLY tick 1x/sec while Activity is actively RESUMED on screen AND timer is running!
+    // Cancels immediately on screen-off or switching to another app -> 0.0% background CPU!
+    LaunchedEffect(endMillis, isActivityResumed) {
+        if (isActivityResumed && endMillis > 0L) {
             justCompleted = false
             tickNow = System.currentTimeMillis()
             while (true) {

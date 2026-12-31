@@ -43,8 +43,11 @@ class EdgeGestureOverlayManager(
     private var rightStrip: EdgeTouchStripView? = null
     private var bottomStrip: BottomTouchStripView? = null
     private var feedbackView: EdgeFeedbackOverlayView? = null
+    private var feedbackParams: WindowManager.LayoutParams? = null
+    private var isFeedbackWindowAdded = false
 
     private var isAttached = false
+    private var isScreenInteractive = true
     private var currentEdgeWidthDp = 20f
     private var suppressLeftEdge = false
     private var suppressRightEdge = false
@@ -100,9 +103,12 @@ class EdgeGestureOverlayManager(
             val bottomWidthPx = (dm.widthPixels * 0.44f).toInt().coerceAtLeast(dp(ctx, 140f))
             val bottomHeightPx = dp(ctx, 18f)
 
-            val fbView = EdgeFeedbackOverlayView(ctx).apply {
-                visibility = View.GONE
-            }
+            // Lazy full-screen feedback view: NEVER held in SurfaceFlinger while idle (0 GPU composition cost!)
+            val fbView = EdgeFeedbackOverlayView(
+                context = ctx,
+                onRequestAttach = { ensureFeedbackWindowAttached() },
+                onRequestDetach = { detachFeedbackWindow() }
+            )
             val fbParams = baseOverlayParams(
                 width = WindowManager.LayoutParams.MATCH_PARENT,
                 height = WindowManager.LayoutParams.MATCH_PARENT,
@@ -154,12 +160,13 @@ class EdgeGestureOverlayManager(
                 touchable = true
             )
 
-            wm.addView(fbView, fbParams)
             wm.addView(lStrip, lParams)
             wm.addView(rStrip, rParams)
             wm.addView(bStrip, bParams)
 
             feedbackView = fbView
+            feedbackParams = fbParams
+            isFeedbackWindowAdded = false
             leftStrip = lStrip
             rightStrip = rStrip
             bottomStrip = bStrip
@@ -173,16 +180,50 @@ class EdgeGestureOverlayManager(
     fun detach() {
         runCatching {
             mainHandler.removeCallbacksAndMessages(null)
+            detachFeedbackWindow()
             safeRemove(leftStrip)
             safeRemove(rightStrip)
             safeRemove(bottomStrip)
-            safeRemove(feedbackView)
         }
         leftStrip = null
         rightStrip = null
         bottomStrip = null
         feedbackView = null
+        feedbackParams = null
+        isFeedbackWindowAdded = false
         isAttached = false
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        if (isScreenInteractive == interactive) return
+        isScreenInteractive = interactive
+        if (!interactive) {
+            mainHandler.removeCallbacksAndMessages(null)
+            feedbackView?.clear()
+            detachFeedbackWindow()
+        }
+        applyEdgeVisibility()
+    }
+
+    private fun ensureFeedbackWindowAttached() {
+        if (isFeedbackWindowAdded || !isAttached || !isScreenInteractive) return
+        val wm = windowManager ?: return
+        val fb = feedbackView ?: return
+        val lp = feedbackParams ?: return
+        runCatching {
+            wm.addView(fb, lp)
+            isFeedbackWindowAdded = true
+        }
+    }
+
+    private fun detachFeedbackWindow() {
+        if (!isFeedbackWindowAdded) return
+        val wm = windowManager
+        val fb = feedbackView
+        isFeedbackWindowAdded = false
+        if (wm != null && fb != null) {
+            runCatching { wm.removeViewImmediate(fb) }
+        }
     }
 
     fun updateEdgeWidth(edgeWidthDp: Float) {
@@ -216,9 +257,12 @@ class EdgeGestureOverlayManager(
     private fun applyEdgeVisibility() {
         if (!isAttached) return
         runCatching {
-            leftStrip?.visibility = if (suppressLeftEdge) View.GONE else View.VISIBLE
-            rightStrip?.visibility = if (suppressRightEdge) View.GONE else View.VISIBLE
-            bottomStrip?.visibility = if (suppressBottomEdge) View.GONE else View.VISIBLE
+            val showLeft = isScreenInteractive && !suppressLeftEdge
+            val showRight = isScreenInteractive && !suppressRightEdge
+            val showBottom = isScreenInteractive && !suppressBottomEdge
+            leftStrip?.visibility = if (showLeft) View.VISIBLE else View.GONE
+            rightStrip?.visibility = if (showRight) View.VISIBLE else View.GONE
+            bottomStrip?.visibility = if (showBottom) View.VISIBLE else View.GONE
         }
     }
 
@@ -281,6 +325,10 @@ class EdgeGestureOverlayManager(
         private val feedbackView: EdgeFeedbackOverlayView,
         private val onTriggerBack: () -> Unit
     ) : View(context) {
+
+        init {
+            setWillNotDraw(true)
+        }
 
         private val triggerDistPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 44f, resources.displayMetrics
@@ -371,6 +419,10 @@ class EdgeGestureOverlayManager(
         private val onTriggerHome: () -> Unit,
         private val onTriggerRecents: () -> Unit
     ) : View(context) {
+
+        init {
+            setWillNotDraw(true)
+        }
 
         private val triggerDistPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, 38f, resources.displayMetrics
@@ -481,7 +533,12 @@ class EdgeGestureOverlayManager(
         }
     }
 
-    private class EdgeFeedbackOverlayView(context: Context) : View(context) {
+    @SuppressLint("ViewConstructor")
+    private class EdgeFeedbackOverlayView(
+        context: Context,
+        private val onRequestAttach: () -> Unit,
+        private val onRequestDetach: () -> Unit
+    ) : View(context) {
 
         private enum class Mode { NONE, LEFT, RIGHT, BOTTOM }
 
@@ -521,6 +578,7 @@ class EdgeGestureOverlayManager(
             this.progress = progress
             this.armed = armed
             if (visibility != VISIBLE) visibility = VISIBLE
+            onRequestAttach()
             invalidate()
         }
 
@@ -529,15 +587,17 @@ class EdgeGestureOverlayManager(
             this.progress = progress
             this.armed = isRecentsMode
             if (visibility != VISIBLE) visibility = VISIBLE
+            onRequestAttach()
             invalidate()
         }
 
         fun clear() {
-            if (mode == Mode.NONE && visibility == GONE) return
+            val wasActive = mode != Mode.NONE || visibility != GONE
             mode = Mode.NONE
             progress = 0f
             armed = false
-            visibility = GONE
+            if (visibility != GONE) visibility = GONE
+            if (wasActive) onRequestDetach()
         }
 
         override fun onDraw(canvas: Canvas) {

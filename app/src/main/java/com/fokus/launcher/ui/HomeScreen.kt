@@ -141,6 +141,7 @@ private val ChronoRed = Color(0xFFEF4444)
 @Composable
 fun HomeScreen(
     clock: HomeClockData,
+    isActivityResumed: Boolean,
     batteryPercent: Int,
     focusTimerRemainingMins: Int?,
     focusSessionsTodayCount: Int,
@@ -472,6 +473,7 @@ fun HomeScreen(
 
                 LauncherTemplate.FOCUS_STUDIO -> FocusStudioHome(
                     clock = clock,
+                    isActivityResumed = isActivityResumed,
                     sessionsTodayCount = focusSessionsTodayCount,
                     favoriteApps = favoriteApps,
                     settings = settings,
@@ -941,6 +943,8 @@ private fun NordicFogHome(
 
             Spacer(modifier = Modifier.height(6.dp))
 
+            val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f) }
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -955,7 +959,7 @@ private fun NordicFogHome(
                         start = Offset(0f, size.height / 2f),
                         end = Offset(size.width, size.height / 2f),
                         strokeWidth = 2.8f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                        pathEffect = dashEffect
                     )
                 }
                 Text(
