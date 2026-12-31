@@ -140,6 +140,9 @@ fun SettingsScreen(
     onMenuFontSizeChange: (Float) -> Unit,
     onIconSizeChange: (Float) -> Unit,
     onHeroScaleChange: (Float) -> Unit,
+    onClockScaleChange: (Float) -> Unit,
+    onDateScaleChange: (Float) -> Unit,
+    onResetTypographyScales: () -> Unit,
     onHideStatusBarChange: (Boolean) -> Unit,
     onHideNavBarChange: (Boolean) -> Unit,
     onEdgeNavGesturesChange: (Boolean) -> Unit,
@@ -282,7 +285,10 @@ fun SettingsScreen(
                     onFontPresetChange = onFontPresetChange,
                     onFontWeightChange = onFontWeightChange,
                     onMenuFontSizeChange = onMenuFontSizeChange,
-                    onHeroScaleChange = onHeroScaleChange
+                    onHeroScaleChange = onHeroScaleChange,
+                    onClockScaleChange = onClockScaleChange,
+                    onDateScaleChange = onDateScaleChange,
+                    onResetTypographyScales = onResetTypographyScales
                 )
 
                 SettingsPage.ICONS -> IconsAppearanceSubPage(
@@ -665,16 +671,16 @@ private fun PomodoroSubPage(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 PomodoroTemplateLaunchCard(
-                    title = "Zenith Portrait",
-                    subtitle = "Tegak • Tumpuk",
+                    title = "Lumina Portrait",
+                    subtitle = "Dial 60-Tick • Tegak",
                     previewRes = R.drawable.bg_pomodoro_portrait,
                     active = settings.template == LauncherTemplate.POMODORO_PORTRAIT,
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenTemplate(LauncherTemplate.POMODORO_PORTRAIT) }
                 )
                 PomodoroTemplateLaunchCard(
-                    title = "StandBy Desk",
-                    subtitle = "Landscape • Meja",
+                    title = "Braun Desk",
+                    subtitle = "Konsol Meja • Landscape",
                     previewRes = R.drawable.bg_pomodoro_landscape,
                     active = settings.template == LauncherTemplate.POMODORO_LANDSCAPE,
                     modifier = Modifier.weight(1f),
@@ -781,7 +787,7 @@ private fun PomodoroSubPage(
                 Spacer(modifier = Modifier.height(12.dp))
                 ToggleRow(
                     title = "Layar Tetap Menyala Saat Timer Jalan",
-                    subtitle = "Cocok untuk StandBy Landscape di meja (default MATI agar baterai tetap hemat & HP dingin)",
+                    subtitle = "Cocok untuk Braun Desk Landscape di meja (default MATI agar baterai tetap hemat & HP dingin)",
                     checked = settings.pomodoroKeepScreenOn,
                     onCheckedChange = onKeepScreenOnChange
                 )
@@ -938,7 +944,10 @@ private fun TypographySubPage(
     onFontPresetChange: (FontPreset) -> Unit,
     onFontWeightChange: (FontWeightPreset) -> Unit,
     onMenuFontSizeChange: (Float) -> Unit,
-    onHeroScaleChange: (Float) -> Unit
+    onHeroScaleChange: (Float) -> Unit,
+    onClockScaleChange: (Float) -> Unit,
+    onDateScaleChange: (Float) -> Unit,
+    onResetTypographyScales: () -> Unit
 ) {
     val activeFont = resolveFontFamily(settings.fontPreset)
     val previewApps = remember(sampleApps) { sampleApps.take(2) }
@@ -951,9 +960,9 @@ private fun TypographySubPage(
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
 
-        // LIVE VISUAL PREVIEW CARD
+        // LIVE VISUAL PREVIEW CARD (Clock + Date + App Drawer row update independently in real time!)
         item {
-            SectionLabel("LIVE PREVIEW")
+            SectionLabel("LIVE PREVIEW (JAM, TANGGAL & MENU)")
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color(0xFF0A0A0D),
@@ -967,15 +976,25 @@ private fun TypographySubPage(
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "IT'S WEDNESDAY • 18:54",
+                        text = "09:07",
                         color = Color.White,
                         fontFamily = activeFont,
-                        fontSize = (20f * settings.heroScale).coerceIn(14f, 34f).sp,
+                        fontSize = (36f * settings.clockScale).coerceIn(24f, 64f).sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
+                        lineHeight = (36f * settings.clockScale).coerceIn(24f, 64f).sp,
+                        letterSpacing = (-1).sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "THURSDAY • 31 DECEMBER 2026",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontFamily = activeFont,
+                        fontSize = (12.5f * settings.dateScale).coerceIn(9.5f, 22f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1020,57 +1039,64 @@ private fun TypographySubPage(
             }
         }
 
-        // 3 GRANULAR SIZE SLIDERS
+        // INDEPENDENT FLEXIBLE HOME TYPOGRAPHY SLIDERS (Jam, Tanggal, Widget, Menu!)
         item {
-            SectionLabel("UKURAN FONT & HEADER (BEBAS ATUR)")
+            SectionLabel("ATUR UKURAN JAM & TANGGAL (TERPISAH)")
             SettingsCardContainer {
                 SliderWithValue(
-                    title = "Ukuran Font Menu & Aplikasi",
-                    valueText = "${settings.menuFontSizeSp.roundToInt()} sp",
-                    value = settings.menuFontSizeSp,
-                    valueRange = 12f..30f,
-                    onValueChange = onMenuFontSizeChange
+                    title = "Ukuran Angka Jam",
+                    valueText = "${(settings.clockScale * 100).roundToInt()}%",
+                    value = settings.clockScale,
+                    valueRange = 0.70f..1.80f,
+                    onValueChange = onClockScaleChange
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "Kecil" to 0.85f,
+                        "Pas" to 1.10f,
+                        "Besar" to 1.32f,
+                        "Jumbo" to 1.60f
+                    ).forEach { (label, presetVal) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(settings.clockScale - presetVal) < 0.05f,
+                            onClick = { onClockScaleChange(presetVal) },
+                            label = { Text(label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(14.dp))
+                SliderWithValue(
+                    title = "Ukuran Tanggal & Hari",
+                    valueText = "${(settings.dateScale * 100).roundToInt()}%",
+                    value = settings.dateScale,
+                    valueRange = 0.70f..1.70f,
+                    onValueChange = onDateScaleChange
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 SliderWithValue(
-                    title = "Skala Huruf Widget / Template",
+                    title = "Skala Elemen Widget & Dial",
                     valueText = "${(settings.heroScale * 100).roundToInt()}%",
                     value = settings.heroScale,
                     valueRange = 0.75f..1.50f,
                     onValueChange = onHeroScaleChange
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(modifier = Modifier.height(14.dp))
+                SliderWithValue(
+                    title = "Ukuran Font Menu & App Drawer",
+                    valueText = "${settings.menuFontSizeSp.roundToInt()} sp",
+                    value = settings.menuFontSizeSp,
+                    valueRange = 12f..32f,
+                    onValueChange = onMenuFontSizeChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onResetTypographyScales,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            onMenuFontSizeChange(14f)
-                            onHeroScaleChange(0.95f)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Kecil", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onMenuFontSizeChange(18f)
-                            onHeroScaleChange(1.12f)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Standar", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onMenuFontSizeChange(24f)
-                            onHeroScaleChange(1.32f)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Besar", fontSize = 12.sp)
-                    }
+                    Text("Reset Semua Ukuran ke Default", fontSize = 12.5.sp)
                 }
             }
         }
@@ -1759,7 +1785,7 @@ private fun WidgetsAppsSubPage(
         item {
             SettingsCardContainer {
                 Text(
-                    text = "Atur gaya pintasan favorit di layar utama (default: Titik Minimalis super clean — tekan lama titik di Home untuk intip nama app & geser posisi).",
+                    text = "Layar utama sekarang default Bersih Total tanpa pintasan aplikasi atau titik. Kamu bisa menyalakan Titik Minimalis atau Klasik di sini kapan saja.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
@@ -1781,7 +1807,7 @@ private fun WidgetsAppsSubPage(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (favoriteAppsCount > 0) "Atur Urutan Titik Favorit ($favoriteAppsCount App)"
+                        if (favoriteAppsCount > 0) "Atur Urutan Favorit ($favoriteAppsCount App)"
                         else "Belum Ada Aplikasi Favorit"
                     )
                 }
@@ -1867,7 +1893,7 @@ private fun WidgetsAppsSubPage(
                     onClick = onOpenFocusHub,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Buka Template Pomodoro (Zenith Portrait)")
+                    Text("Buka Template Pomodoro (Lumina Portrait)")
                 }
             }
         }

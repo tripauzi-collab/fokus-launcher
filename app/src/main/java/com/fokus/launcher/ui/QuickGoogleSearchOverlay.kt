@@ -80,7 +80,8 @@ fun QuickGoogleSearchOverlay(
     recentQueries: List<String>,
     hideStatusBar: Boolean,
     onSearch: (query: String, engine: QuickSearchEngine) -> Unit,
-    onOpenVoiceSearch: () -> Unit,
+    onOpenVoiceSearch: (engine: QuickSearchEngine) -> Unit,
+    onOpenLensScanner: () -> Unit,
     onClearHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -149,7 +150,7 @@ fun QuickGoogleSearchOverlay(
                 )
                 .padding(16.dp)
         ) {
-            // Top bar: Monochrome "G" emblem + Header + Voice & Close buttons
+            // Top bar: Monochrome "G" emblem + Header + Lens Scan + Voice + Close buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,29 +187,70 @@ fun QuickGoogleSearchOverlay(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Voice",
-                        color = Color.White.copy(alpha = 0.78f),
-                        fontFamily = JakartaFontFamily,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color.White.copy(alpha = 0.10f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
                             .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 keyboard?.hide()
-                                onOpenVoiceSearch()
+                                onOpenLensScanner()
                             }
-                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                    )
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_lens_clean),
+                            contentDescription = "Google Lens / Scan",
+                            tint = Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Lens",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                keyboard?.hide()
+                                onOpenVoiceSearch(selectedEngine)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_mic_clean),
+                            contentDescription = "Pencarian Suara",
+                            tint = Color.White.copy(alpha = 0.90f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Suara",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     IconButton(
                         onClick = {
                             keyboard?.hide()
                             onDismiss()
                         },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
@@ -222,7 +264,7 @@ fun QuickGoogleSearchOverlay(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Auto-focused instant search field
+            // Auto-focused instant search field with native Mic + Google Lens trailing icons
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -250,6 +292,42 @@ fun QuickGoogleSearchOverlay(
                                 contentDescription = "Hapus",
                                 tint = Color.White.copy(alpha = 0.7f)
                             )
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    keyboard?.hide()
+                                    onOpenVoiceSearch(selectedEngine)
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_mic_clean),
+                                    contentDescription = "Cari dengan Suara",
+                                    tint = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    keyboard?.hide()
+                                    onOpenLensScanner()
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_lens_clean),
+                                    contentDescription = "Scan Kamera / Google Lens",
+                                    tint = Color.White.copy(alpha = 0.86f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 },

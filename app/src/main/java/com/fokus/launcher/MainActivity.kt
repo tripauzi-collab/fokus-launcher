@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -185,6 +186,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingVoiceEngine: QuickSearchEngine = QuickSearchEngine.GOOGLE
+
+    private val voiceSearchLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                preferences.recordGoogleQuery(spoken)
+                launchQuickEngineSearch(spoken, pendingVoiceEngine)
+            }
+        }
+    }
+
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             nowMillis = System.currentTimeMillis()
@@ -206,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
 
         // Allow wallpaper to stretch behind the punch-hole camera cleanly when status bar is hidden
@@ -418,20 +438,6 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings.template) {
                 if (settings.template.isPomodoro) {
                     lastPomodoroTemplate = settings.template
-                }
-            }
-
-            // Seamless in-place Landscape Desk rotation ONLY for StandBy Pomodoro Home;
-            // auto-reverts to Portrait cleanly on all other templates, Drawer, Settings & Overlays!
-            val shouldUseLandscape = settings.template.isLandscape && isHomeActive
-            LaunchedEffect(shouldUseLandscape) {
-                val desired = if (shouldUseLandscape) {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }
-                if (requestedOrientation != desired) {
-                    requestedOrientation = desired
                 }
             }
 
@@ -672,6 +678,9 @@ class MainActivity : ComponentActivity() {
                                 onMenuFontSizeChange = { preferences.setMenuFontSizeSp(it) },
                                 onIconSizeChange = { preferences.setIconSizeDp(it) },
                                 onHeroScaleChange = { preferences.setHeroScale(it) },
+                                onClockScaleChange = { preferences.setClockScale(it) },
+                                onDateScaleChange = { preferences.setDateScale(it) },
+                                onResetTypographyScales = { preferences.resetTypographyScales() },
                                 onHideStatusBarChange = { preferences.setHideStatusBar(it) },
                                 onHideNavBarChange = { preferences.setHideNavBar(it) },
                                 onEdgeNavGesturesChange = { preferences.setEdgeNavGesturesEnabled(it) },
@@ -725,7 +734,6 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (currentScreen != LauncherScreen.SETTINGS &&
-                            !shouldUseLandscape &&
                             !showFocusHub &&
                             !showQuickGoogle &&
                             !showReorderFavorites &&
@@ -804,7 +812,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        // Instant Gesture Quick Google Search Bar (auto-focused keyboard + multi-engine + math + history)
+                        // Instant Gesture Quick Google Search Bar (auto-focused keyboard + multi-engine + math + voice + Lens!)
                         AnimatedVisibility(
                             visible = showQuickGoogle,
                             enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) +
@@ -820,9 +828,13 @@ class MainActivity : ComponentActivity() {
                                     showQuickGoogle = false
                                     launchQuickEngineSearch(q, engine)
                                 },
-                                onOpenVoiceSearch = {
+                                onOpenVoiceSearch = { engine ->
                                     showQuickGoogle = false
-                                    openGoogleVoiceSearch()
+                                    openGoogleVoiceSearch(engine)
+                                },
+                                onOpenLensScanner = {
+                                    showQuickGoogle = false
+                                    openGoogleLensScanner()
                                 },
                                 onClearHistory = { preferences.clearGoogleQueries() },
                                 onDismiss = { showQuickGoogle = false }
@@ -1369,18 +1381,92 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openGoogleVoiceSearch() {
-        val voiceCommand = Intent(Intent.ACTION_VOICE_COMMAND).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun openGoogleVoiceSearch(engine: QuickSearchEngine = QuickSearchEngine.GOOGLE) {
+        pendingVoiceEngine = engine
+        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan pencarian (${engine.label})...")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        val webVoice = Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (speechIntent.resolveActivity(packageManager) != null) {
+            val launched = runCatching {
+                voiceSearchLauncher.launch(speechIntent)
+                true
+            }.getOrDefault(false)
+            if (launched) return
         }
-        runCatching { startActivity(voiceCommand) }.onFailure {
-            runCatching { startActivity(webVoice) }.onFailure {
-                openExternalUri("https://www.google.com")
+
+        val candidates = listOf(
+            Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
+                setPackage("com.google.android.googlequicksearchbox")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VOICE_COMMAND).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (intent in candidates) {
+            if (intent.resolveActivity(packageManager) != null) {
+                val ok = runCatching {
+                    startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (ok) return
             }
         }
+        openExternalUri("https://www.google.com")
+    }
+
+    private fun openGoogleLensScanner() {
+        val candidates = listOfNotNull(
+            // 1. Standalone Google Lens app (if installed)
+            packageManager.getLaunchIntentForPackage("com.google.ar.lens")?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            // 2. Built-in Google Lens deep link inside Google App (works natively on Poco / HyperOS)
+            Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")).apply {
+                setPackage("com.google.android.googlequicksearchbox")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            // 3. Google App exported Lens action
+            Intent("com.google.android.apps.search.lens.LENS_EXPORTED").apply {
+                setPackage("com.google.android.googlequicksearchbox")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            // 4. Google App direct exported Lens activity
+            Intent().apply {
+                component = ComponentName(
+                    "com.google.android.googlequicksearchbox",
+                    "com.google.android.apps.search.lens.LensExportedActivity"
+                )
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            // 5. Google Lens web handoff inside Google App
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")).apply {
+                setPackage("com.google.android.googlequicksearchbox")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            // 6. Xiaomi / Poco HyperOS built-in QR & document scanner fallback
+            packageManager.getLaunchIntentForPackage("com.xiaomi.scanner")?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+
+        for (intent in candidates) {
+            if (intent.resolveActivity(packageManager) != null) {
+                val launched = runCatching {
+                    startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (launched) return
+            }
+        }
+        // Final graceful fallback: system Camera (which also scans QR / QRIS natively on Poco F6)
+        openCameraApp()
     }
 
     private fun openPlayStoreSearch(query: String) {

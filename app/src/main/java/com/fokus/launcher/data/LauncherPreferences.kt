@@ -40,12 +40,12 @@ enum class LauncherTemplate(
         subtitle = "Brushed titanium AMOLED pekat, dial kronograf Bauhaus presisi & indikator baterai"
     ),
     POMODORO_PORTRAIT(
-        label = "Zenith Pomodoro",
-        subtitle = "Pomodoro Portrait super bersih — angka tumpuk monumental tanpa aplikasi & bebas distraksi"
+        label = "Lumina Pomodoro",
+        subtitle = "Portrait — dial jam 60-tick champagne hangat & kontrol melingkar tenang, 100% bebas aplikasi"
     ),
     POMODORO_LANDSCAPE(
-        label = "StandBy Pomodoro",
-        subtitle = "Pomodoro Landscape otomatis mode meja — kartu flip lebar tanpa aplikasi"
+        label = "Braun Desk Pomodoro",
+        subtitle = "Landscape — konsol meja AMOLED asimetris dengan angka raksasa & bar LED (geser atas tetap konsisten)"
     );
 
     val isPomodoro: Boolean
@@ -56,17 +56,17 @@ enum class LauncherTemplate(
 }
 
 enum class HomeFavoritesStyle(val label: String, val subtitle: String) {
+    HIDDEN(
+        label = "Bersih Total (Default)",
+        subtitle = "Layar utama 100% bersih tanpa titik maupun pintasan aplikasi"
+    ),
     DOTS(
         label = "Titik Minimalis",
-        subtitle = "Titik-titik presisi super clean — ketuk titik untuk langsung buka aplikasi favorit"
-    ),
-    HIDDEN(
-        label = "Sembunyikan",
-        subtitle = "Layar utama 100% bersih tanpa titik maupun ikon aplikasi"
+        subtitle = "Titik-titik presisi kecil di bawah — ketuk titik untuk buka aplikasi favorit"
     ),
     CLASSIC(
         label = "Klasik (Daftar / Ikon)",
-        subtitle = "Tampilkan ikon atau daftar teks aplikasi favorit seperti versi sebelumnya"
+        subtitle = "Tampilkan ikon atau daftar teks aplikasi favorit di layar utama"
     )
 }
 
@@ -135,8 +135,8 @@ enum class GestureAction(val label: String) {
     OPEN_DRAWER("Buka App Drawer"),
     OPEN_SEARCH("Buka Fokus Spotlight"),
     QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
-    OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Zenith)"),
-    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (StandBy)"),
+    OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Lumina)"),
+    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Braun Desk)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
     OPEN_CAMERA("Buka Kamera"),
@@ -154,7 +154,7 @@ data class FocusTask(
 @Immutable
 data class LauncherSettings(
     val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
-    val homeFavoritesStyle: HomeFavoritesStyle = HomeFavoritesStyle.DOTS,
+    val homeFavoritesStyle: HomeFavoritesStyle = HomeFavoritesStyle.HIDDEN,
     val iconStyle: IconStyle = IconStyle.ORBIT_DOTS,
     val animateIcons: Boolean = true,
     val fontPreset: FontPreset = FontPreset.SORA,
@@ -162,6 +162,8 @@ data class LauncherSettings(
     val menuFontSizeSp: Float = 18.0f,
     val iconSizeDp: Float = 44.0f,
     val heroScale: Float = 1.12f,
+    val clockScale: Float = 1.22f,
+    val dateScale: Float = 1.10f,
     val hideStatusBar: Boolean = true,
     val hideNavBar: Boolean = true,
     val edgeNavGesturesEnabled: Boolean = true,
@@ -252,6 +254,19 @@ class LauncherPreferences(context: Context) {
                 .apply()
         }
 
+        // One-time migration for v3.4.0: ultra-clean Home screen without bottom dots or app shortcuts
+        var homeFavStyle = enumValueOrDefault(
+            prefs.getString(KEY_HOME_FAV_STYLE, null),
+            HomeFavoritesStyle.HIDDEN
+        )
+        if (!prefs.getBoolean(KEY_MIGRATED_V34_CLEAN_HOME, false)) {
+            homeFavStyle = HomeFavoritesStyle.HIDDEN
+            prefs.edit()
+                .putString(KEY_HOME_FAV_STYLE, homeFavStyle.name)
+                .putBoolean(KEY_MIGRATED_V34_CLEAN_HOME, true)
+                .apply()
+        }
+
         val savedIsBreak = prefs.getBoolean(KEY_FOCUS_TIMER_IS_BREAK, false)
         val savedPhase = enumValueOrDefault(
             prefs.getString(KEY_FOCUS_TIMER_PHASE, null),
@@ -260,17 +275,16 @@ class LauncherPreferences(context: Context) {
 
         return LauncherSettings(
             template = template,
-            homeFavoritesStyle = enumValueOrDefault(
-                prefs.getString(KEY_HOME_FAV_STYLE, null),
-                HomeFavoritesStyle.DOTS
-            ),
+            homeFavoritesStyle = homeFavStyle,
             iconStyle = iconStyle,
             animateIcons = prefs.getBoolean(KEY_ANIMATE_ICONS, true),
             fontPreset = enumValueOrDefault(prefs.getString(KEY_FONT_PRESET, null), FontPreset.SORA),
             fontWeightPreset = enumValueOrDefault(prefs.getString(KEY_FONT_WEIGHT, null), FontWeightPreset.BOLD),
-            menuFontSizeSp = prefs.getFloat(KEY_MENU_FONT_SP, 18.0f).coerceIn(12f, 30f),
+            menuFontSizeSp = prefs.getFloat(KEY_MENU_FONT_SP, 18.0f).coerceIn(12f, 32f),
             iconSizeDp = prefs.getFloat(KEY_ICON_SIZE_DP, 44.0f).coerceIn(24f, 58f),
             heroScale = prefs.getFloat(KEY_HERO_SCALE, 1.12f).coerceIn(0.75f, 1.50f),
+            clockScale = prefs.getFloat(KEY_CLOCK_SCALE, 1.22f).coerceIn(0.70f, 1.80f),
+            dateScale = prefs.getFloat(KEY_DATE_SCALE, 1.10f).coerceIn(0.70f, 1.70f),
             hideStatusBar = prefs.getBoolean(KEY_HIDE_STATUS_BAR, true),
             hideNavBar = prefs.getBoolean(KEY_HIDE_NAV_BAR, true),
             edgeNavGesturesEnabled = prefs.getBoolean(KEY_EDGE_NAV_GESTURES, true),
@@ -332,6 +346,8 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_MENU_FONT_SP, next.menuFontSizeSp)
             .putFloat(KEY_ICON_SIZE_DP, next.iconSizeDp)
             .putFloat(KEY_HERO_SCALE, next.heroScale)
+            .putFloat(KEY_CLOCK_SCALE, next.clockScale)
+            .putFloat(KEY_DATE_SCALE, next.dateScale)
             .putBoolean(KEY_HIDE_STATUS_BAR, next.hideStatusBar)
             .putBoolean(KEY_HIDE_NAV_BAR, next.hideNavBar)
             .putBoolean(KEY_EDGE_NAV_GESTURES, next.edgeNavGesturesEnabled)
@@ -704,9 +720,19 @@ class LauncherPreferences(context: Context) {
     fun setAnimateIcons(animate: Boolean) = update { it.copy(animateIcons = animate) }
     fun setFontPreset(preset: FontPreset) = update { it.copy(fontPreset = preset) }
     fun setFontWeightPreset(preset: FontWeightPreset) = update { it.copy(fontWeightPreset = preset) }
-    fun setMenuFontSizeSp(sp: Float) = update { it.copy(menuFontSizeSp = sp.coerceIn(12f, 30f)) }
+    fun setMenuFontSizeSp(sp: Float) = update { it.copy(menuFontSizeSp = sp.coerceIn(12f, 32f)) }
     fun setIconSizeDp(dp: Float) = update { it.copy(iconSizeDp = dp.coerceIn(24f, 58f)) }
     fun setHeroScale(scale: Float) = update { it.copy(heroScale = scale.coerceIn(0.75f, 1.50f)) }
+    fun setClockScale(scale: Float) = update { it.copy(clockScale = scale.coerceIn(0.70f, 1.80f)) }
+    fun setDateScale(scale: Float) = update { it.copy(dateScale = scale.coerceIn(0.70f, 1.70f)) }
+    fun resetTypographyScales() = update {
+        it.copy(
+            heroScale = 1.12f,
+            clockScale = 1.22f,
+            dateScale = 1.10f,
+            menuFontSizeSp = 18.0f
+        )
+    }
     fun setHideStatusBar(hide: Boolean) = update { it.copy(hideStatusBar = hide) }
     fun setHideNavBar(hide: Boolean) = update { it.copy(hideNavBar = hide) }
     fun setEdgeNavGesturesEnabled(enabled: Boolean) = update { it.copy(edgeNavGesturesEnabled = enabled) }
@@ -839,6 +865,8 @@ class LauncherPreferences(context: Context) {
         private const val KEY_MENU_FONT_SP = "menu_font_sp"
         private const val KEY_ICON_SIZE_DP = "icon_size_dp"
         private const val KEY_HERO_SCALE = "hero_scale"
+        private const val KEY_CLOCK_SCALE = "clock_scale"
+        private const val KEY_DATE_SCALE = "date_scale"
         private const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         private const val KEY_HIDE_NAV_BAR = "hide_nav_bar"
         private const val KEY_EDGE_NAV_GESTURES = "edge_nav_gestures"
@@ -886,5 +914,6 @@ class LauncherPreferences(context: Context) {
         private const val KEY_WIDGET_ID = "pinned_widget_id"
         private const val KEY_MIGRATED_V21_LOCK = "migrated_v21_lock"
         private const val KEY_MIGRATED_V25_ICONS = "migrated_v25_icons"
+        private const val KEY_MIGRATED_V34_CLEAN_HOME = "migrated_v34_clean_home"
     }
 }

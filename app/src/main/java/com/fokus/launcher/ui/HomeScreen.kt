@@ -261,7 +261,7 @@ fun HomeScreen(
                 )
             }
             // Dedicated Horizontal Swipe Zones (inset 36.dp from left/right edges so Alphabet Rails & Back stay clear):
-            // - Upper 62% (75% in landscape): quick template switcher
+            // - Upper 62% (top of phone): ALWAYS switches templates consistently (including Portrait & Landscape Pomodoro!)
             // - Lower 38% (thumb zone): configurable quick gesture (default: Quick Google Search!)
             .pointerInput(
                 settings.swipeSwitchTemplate,
@@ -273,7 +273,7 @@ fun HomeScreen(
                 onBottomHorizontalSwipe
             ) {
                 val canSwitchTemplate = settings.swipeSwitchTemplate
-                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE && !settings.template.isPomodoro
+                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE
                 if (!canSwitchTemplate && !canBottomSwipe) return@pointerInput
                 var totalX = 0f
                 var inUpperZone = false
@@ -284,8 +284,7 @@ fun HomeScreen(
                         totalX = 0f
                         fired = false
                         val inHorizSafe = startOffset.x > edgeGuardPx && startOffset.x < (size.width - edgeGuardPx)
-                        val splitRatio = if (settings.template.isPomodoro) 0.85f else 0.62f
-                        val splitY = size.height * splitRatio
+                        val splitY = size.height * 0.62f
                         inUpperZone = inHorizSafe && canSwitchTemplate && startOffset.y < splitY
                         inLowerZone = inHorizSafe && canBottomSwipe && startOffset.y >= splitY
                     },
@@ -502,12 +501,7 @@ fun HomeScreen(
                     onResumeTimer = onResumeFocusTimer,
                     onResetTimer = onResetFocusTimer,
                     onSessionCompleted = onFocusSessionCompleted,
-                    onOpenPomodoroSettings = onOpenPomodoroSettings,
-                    onSwitchTemplateNext = {
-                        lastSwipeDir = 1
-                        templateSwipeTick += 1
-                        onSwipeTemplate(1)
-                    }
+                    onOpenPomodoroSettings = onOpenPomodoroSettings
                 )
             }
         }
@@ -614,6 +608,8 @@ private fun CoastlineNoirHome(
     onUninstall: (String) -> Unit
 ) {
     val scale = settings.heroScale
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -625,7 +621,8 @@ private fun CoastlineNoirHome(
             fullDateSubText = clock.fullDateSubText,
             timeSubText = clock.timeSubText,
             textScale = scale,
-            modifier = Modifier.padding(top = 4.dp, bottom = 22.dp)
+            dateScale = dateScale,
+            modifier = Modifier.padding(top = 4.dp, bottom = 18.dp)
         )
 
         PinnedAndroidWidgetSlot(widgetView = widgetView)
@@ -637,7 +634,7 @@ private fun CoastlineNoirHome(
                         text = clock.shortDateText,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
                         fontFamily = JakartaFontFamily,
-                        fontSize = (14f * scale).sp,
+                        fontSize = (14f * dateScale).sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.3.sp,
                         modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
@@ -660,27 +657,53 @@ private fun CoastlineNoirHome(
                     modifier = Modifier.weight(1f)
                 )
             }
-            HomeFavoritesStyle.DOTS -> {
+            HomeFavoritesStyle.DOTS, HomeFavoritesStyle.HIDDEN -> {
                 Spacer(modifier = Modifier.weight(1f))
-                MinimalDotShortcutBar(
-                    favoriteApps = favoriteApps,
-                    settings = settings,
-                    dotColor = Color(0xFFF3F1EC),
-                    ringColor = Color.White.copy(alpha = 0.22f),
-                    accentColor = Color.White,
-                    onLaunchApp = onLaunchApp,
-                    onToggleFavorite = onToggleFavorite,
-                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
-                    onOpenReorderFavorites = onOpenReorderFavorites,
-                    onToggleMindful = onToggleMindful,
-                    onRenameApp = onRenameApp,
-                    onHideApp = onHideApp,
-                    onAppInfo = onAppInfo,
-                    onUninstall = onUninstall
-                )
-            }
-            HomeFavoritesStyle.HIDDEN -> {
-                Spacer(modifier = Modifier.weight(1f))
+
+                // Bold Sculpted Architectural Clock Anchor over the dark coastline (independently scalable!)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (settings.homeFavoritesStyle == HomeFavoritesStyle.DOTS) 14.dp else 26.dp)
+                ) {
+                    Text(
+                        text = "${clock.hourText}:${clock.minuteText}",
+                        color = Color(0xFFF6F4EF),
+                        fontFamily = OswaldFontFamily,
+                        fontSize = (82f * clockScale).coerceIn(52f, 152f).sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = (80f * clockScale).coerceIn(52f, 148f).sp,
+                        letterSpacing = (-1.5).sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${clock.weekdayFullText}  •  ${clock.fullDateSubText}".uppercase(),
+                        color = Color.White.copy(alpha = 0.64f),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = (11.5f * dateScale).coerceIn(9.5f, 20f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.0.sp
+                    )
+                }
+
+                if (settings.homeFavoritesStyle == HomeFavoritesStyle.DOTS) {
+                    MinimalDotShortcutBar(
+                        favoriteApps = favoriteApps,
+                        settings = settings,
+                        dotColor = Color(0xFFF3F1EC),
+                        ringColor = Color.White.copy(alpha = 0.22f),
+                        accentColor = Color.White,
+                        onLaunchApp = onLaunchApp,
+                        onToggleFavorite = onToggleFavorite,
+                        onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                        onOpenReorderFavorites = onOpenReorderFavorites,
+                        onToggleMindful = onToggleMindful,
+                        onRenameApp = onRenameApp,
+                        onHideApp = onHideApp,
+                        onAppInfo = onAppInfo,
+                        onUninstall = onUninstall
+                    )
+                }
             }
         }
     }
@@ -707,6 +730,8 @@ private fun CrimsonCarbonHome(
     onUninstall: (String) -> Unit
 ) {
     val scale = settings.heroScale
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
 
     Column(
@@ -725,15 +750,15 @@ private fun CrimsonCarbonHome(
                         text = clock.dayOfMonthText,
                         color = Color.White,
                         fontFamily = OswaldFontFamily,
-                        fontSize = (78f * scale).sp,
+                        fontSize = (78f * dateScale).coerceIn(52f, 134f).sp,
                         fontWeight = FontWeight.Light,
-                        lineHeight = (76f * scale).sp
+                        lineHeight = (76f * dateScale).coerceIn(50f, 130f).sp
                     )
                     Text(
                         text = clock.ordinalText,
                         color = Color.White.copy(alpha = 0.88f),
                         fontFamily = OswaldFontFamily,
-                        fontSize = (24f * scale).sp,
+                        fontSize = (24f * dateScale).coerceIn(16f, 40f).sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 10.dp, start = 3.dp)
                     )
@@ -753,7 +778,7 @@ private fun CrimsonCarbonHome(
                     text = "${clock.fullDateSubText.lowercase().replaceFirstChar { it.uppercase() }} • Battery $batteryPercent%",
                     color = Color.White.copy(alpha = 0.58f),
                     fontFamily = JakartaFontFamily,
-                    fontSize = (11f * scale).sp,
+                    fontSize = (11f * dateScale).coerceIn(9.5f, 18f).sp,
                     fontWeight = FontWeight.Normal,
                     modifier = Modifier.padding(top = 3.dp)
                 )
@@ -788,6 +813,19 @@ private fun CrimsonCarbonHome(
                         .height(1.2.dp)
                         .background(Color.White.copy(alpha = 0.48f))
                 )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Prominent independently scalable digital clock in Crimson Carbon
+                Text(
+                    text = "${clock.hourText}:${clock.minuteText}",
+                    color = Color.White.copy(alpha = 0.95f),
+                    fontFamily = OswaldFontFamily,
+                    fontSize = (54f * clockScale).coerceIn(34f, 96f).sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = (54f * clockScale).coerceIn(34f, 96f).sp,
+                    letterSpacing = 1.2.sp
+                )
             }
 
             Column(
@@ -799,9 +837,9 @@ private fun CrimsonCarbonHome(
                         text = ch.toString(),
                         color = CrimsonRed,
                         fontFamily = DisplayBoldFontFamily,
-                        fontSize = (42f * scale).sp,
+                        fontSize = (42f * dateScale).coerceIn(28f, 68f).sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = (43f * scale).sp
+                        lineHeight = (43f * dateScale).coerceIn(29f, 70f).sp
                     )
                 }
 
@@ -814,13 +852,13 @@ private fun CrimsonCarbonHome(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                val strokeStyle = remember(scale) {
+                val strokeStyle = remember(dateScale) {
                     TextStyle(
                         color = Color.White.copy(alpha = 0.94f),
                         fontFamily = DisplayBoldFontFamily,
-                        fontSize = (42f * scale).sp,
+                        fontSize = (42f * dateScale).coerceIn(28f, 68f).sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = (43f * scale).sp,
+                        lineHeight = (43f * dateScale).coerceIn(29f, 70f).sp,
                         drawStyle = Stroke(width = 4.2f, join = StrokeJoin.Round)
                     )
                 }
@@ -837,7 +875,7 @@ private fun CrimsonCarbonHome(
                     text = clock.timeSubText,
                     color = Color.White.copy(alpha = 0.92f),
                     fontFamily = OswaldFontFamily,
-                    fontSize = (16f * scale).sp,
+                    fontSize = (17f * clockScale).coerceIn(13f, 30f).sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
                 )
@@ -964,6 +1002,8 @@ private fun NordicFogHome(
     onMediaNext: () -> Unit
 ) {
     val scale = settings.heroScale
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     val locationLabel = settings.locationTag.trim().ifBlank { "Indonesia" }
 
     Column(
@@ -980,7 +1020,7 @@ private fun NordicFogHome(
                     text = clock.dayPaddedText,
                     color = NordicInkBlack,
                     fontFamily = DisplayBoldFontFamily,
-                    fontSize = (58f * scale).sp,
+                    fontSize = (58f * dateScale).coerceIn(38f, 96f).sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-2.0).sp
                 )
@@ -1027,7 +1067,7 @@ private fun NordicFogHome(
                     text = clock.monthNumberText,
                     color = NordicInkBlack,
                     fontFamily = DisplayBoldFontFamily,
-                    fontSize = (18f * scale).sp,
+                    fontSize = (18f * dateScale).coerceIn(13f, 30f).sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1038,7 +1078,7 @@ private fun NordicFogHome(
                 text = clock.weekdayFullText.uppercase(),
                 color = NordicInkBlack,
                 fontFamily = DisplayBoldFontFamily,
-                fontSize = (17f * scale).sp,
+                fontSize = (17f * dateScale).coerceIn(12f, 29f).sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 4.6.sp
             )
@@ -1046,29 +1086,31 @@ private fun NordicFogHome(
                 text = clock.monthShortText.uppercase(),
                 color = NordicInkBlack,
                 fontFamily = DisplayBoldFontFamily,
-                fontSize = (17f * scale).sp,
+                fontSize = (17f * dateScale).coerceIn(12f, 29f).sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 4.6.sp,
                 modifier = Modifier.padding(top = 3.dp)
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
+            val giantClockSp = (138f * clockScale).coerceIn(92f, 236f).sp
+            val giantLineSp = (122f * clockScale).coerceIn(82f, 210f).sp
             Text(
                 text = clock.hourText,
                 color = NordicInkBlack,
                 fontFamily = OswaldFontFamily,
-                fontSize = (126f * scale).sp,
+                fontSize = giantClockSp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = (114f * scale).sp
+                lineHeight = giantLineSp
             )
             Text(
                 text = clock.minuteText,
                 color = NordicInkBlack,
                 fontFamily = OswaldFontFamily,
-                fontSize = (126f * scale).sp,
+                fontSize = giantClockSp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = (114f * scale).sp
+                lineHeight = giantLineSp
             )
         }
 
@@ -1170,19 +1212,23 @@ private fun NoirSignalHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val s = settings.heroScale.coerceIn(0.84f, 1.30f)
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     val density = LocalDensity.current
     val strokePx = remember(density) { with(density) { 2.1.dp.toPx() } }
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
     val yearText = clock.fullDateSubText.substringAfterLast(" ").ifBlank { "2026" }
 
-    val hollowMinuteStyle = remember(s, strokePx) {
+    val clockSp = (114f * clockScale).coerceIn(78f, 196f)
+    val clockLineSp = (100f * clockScale).coerceIn(68f, 174f)
+
+    val hollowMinuteStyle = remember(clockSp, clockLineSp, strokePx) {
         TextStyle(
             color = Color.White.copy(alpha = 0.94f),
             fontFamily = OswaldFontFamily,
-            fontSize = (118f * s).sp,
+            fontSize = clockSp.sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = (104f * s).sp,
+            lineHeight = clockLineSp.sp,
             letterSpacing = (-2).sp,
             drawStyle = Stroke(width = strokePx, join = StrokeJoin.Round)
         )
@@ -1213,7 +1259,7 @@ private fun NoirSignalHome(
                         text = "${clock.weekdayShortText.uppercase()} ${clock.dayPaddedText}",
                         color = Color(0xFF0A0A0C),
                         fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 11.5.sp,
+                        fontSize = (11.5f * dateScale).coerceIn(9.5f, 19f).sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.4.sp
                     )
@@ -1222,7 +1268,7 @@ private fun NoirSignalHome(
                     text = "${clock.monthShortText.uppercase()} $yearText",
                     color = Color.White.copy(alpha = 0.80f),
                     fontFamily = SpaceGroteskFontFamily,
-                    fontSize = 12.sp,
+                    fontSize = (12f * dateScale).coerceIn(10f, 20f).sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 2.0.sp
                 )
@@ -1280,9 +1326,9 @@ private fun NoirSignalHome(
                     text = clock.hourText,
                     color = Color.White,
                     fontFamily = OswaldFontFamily,
-                    fontSize = (118f * s).sp,
+                    fontSize = clockSp.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = (104f * s).sp,
+                    lineHeight = clockLineSp.sp,
                     letterSpacing = (-2).sp
                 )
                 Text(
@@ -1312,7 +1358,7 @@ private fun NoirSignalHome(
                         text = clock.weekdayFullText.uppercase(),
                         color = Color.White.copy(alpha = 0.88f),
                         fontFamily = DisplayBoldFontFamily,
-                        fontSize = (17.5f * s).coerceIn(14f, 22f).sp,
+                        fontSize = (17.5f * dateScale).coerceIn(13f, 28f).sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 4.0.sp,
                         maxLines = 1
@@ -1472,7 +1518,8 @@ private fun KyotoPaperHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit
 ) {
-    val s = settings.heroScale.coerceIn(0.84f, 1.24f)
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     val ink = Color(0xFF0C0D10)
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
     val yearText = clock.fullDateSubText.substringAfterLast(" ").ifBlank { "2026" }
@@ -1493,10 +1540,10 @@ private fun KyotoPaperHome(
                 text = clock.dayPaddedText,
                 color = ink,
                 fontFamily = SoraFontFamily,
-                fontSize = (108f * s).sp,
+                fontSize = (98f * dateScale).coerceIn(66f, 152f).sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-5).sp,
-                lineHeight = (96f * s).sp
+                lineHeight = (88f * dateScale).coerceIn(60f, 138f).sp
             )
 
             Spacer(modifier = Modifier.width(16.dp))
@@ -1516,7 +1563,7 @@ private fun KyotoPaperHome(
                         text = clock.weekdayFullText.uppercase(),
                         color = ink,
                         fontFamily = DisplayBoldFontFamily,
-                        fontSize = (15.5f * s).coerceIn(13f, 20f).sp,
+                        fontSize = (15.5f * dateScale).coerceIn(12f, 25f).sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.4.sp,
                         maxLines = 1,
@@ -1528,7 +1575,7 @@ private fun KyotoPaperHome(
                     text = "${clock.monthFullText.uppercase()} $yearText",
                     color = ink.copy(alpha = 0.62f),
                     fontFamily = SpaceGroteskFontFamily,
-                    fontSize = (11f * s).coerceIn(10f, 14f).sp,
+                    fontSize = (11f * dateScale).coerceIn(9.5f, 18f).sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 2.0.sp,
                     modifier = Modifier.padding(top = 3.dp)
@@ -1536,7 +1583,7 @@ private fun KyotoPaperHome(
 
                 Spacer(modifier = Modifier.height(11.dp))
 
-                // Solid Ink-Black Editorial Time Capsule
+                // Solid Ink-Black Editorial Time Capsule (independently scalable via clockScale!)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -1547,7 +1594,7 @@ private fun KyotoPaperHome(
                         text = clock.timeSubText,
                         color = Color(0xFFF6F4F0),
                         fontFamily = SpaceGroteskFontFamily,
-                        fontSize = (20f * s).coerceIn(16.5f, 26f).sp,
+                        fontSize = (22f * clockScale).coerceIn(16f, 38f).sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.8.sp
                     )
@@ -1729,6 +1776,8 @@ private fun ChronoNoirHome(
     onUninstall: (String) -> Unit
 ) {
     val s = settings.heroScale.coerceIn(0.84f, 1.24f)
+    val clockScale = settings.clockScale
+    val dateScale = settings.dateScale
     val locationLabel = settings.locationTag.trim().ifBlank { "INDONESIA" }.uppercase()
     val hourInt = clock.hourText.toIntOrNull() ?: 12
     val minuteInt = clock.minuteText.toIntOrNull() ?: 0
@@ -1762,7 +1811,7 @@ private fun ChronoNoirHome(
                     text = clock.weekdayFullText.uppercase(),
                     color = Color.White.copy(alpha = 0.90f),
                     fontFamily = DisplayBoldFontFamily,
-                    fontSize = (13.5f * s).coerceIn(12f, 17f).sp,
+                    fontSize = (14f * dateScale).coerceIn(11f, 24f).sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 4.6.sp
                 )
@@ -1771,7 +1820,7 @@ private fun ChronoNoirHome(
                 text = "${clock.dayPaddedText} ${clock.monthFullText.uppercase()}  •  $locationLabel",
                 color = Color.White.copy(alpha = 0.46f),
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = 10.5.sp,
+                fontSize = (10.5f * dateScale).coerceIn(9f, 18f).sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 2.4.sp,
                 modifier = Modifier.padding(top = 5.dp)
@@ -1948,7 +1997,7 @@ private fun ChronoNoirHome(
                 text = "${clock.hourText} : ${clock.minuteText}",
                 color = Color.White,
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = (40f * s).coerceIn(32f, 48f).sp,
+                fontSize = (42f * clockScale).coerceIn(28f, 74f).sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 4.5.sp
             )
@@ -2395,6 +2444,7 @@ private fun VerticalHeroWidget(
     fullDateSubText: String,
     timeSubText: String,
     textScale: Float,
+    dateScale: Float = textScale,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -2418,16 +2468,16 @@ private fun VerticalHeroWidget(
                 text = dayHeadlineText.uppercase(),
                 color = MaterialTheme.colorScheme.onBackground,
                 fontFamily = DisplayBoldFontFamily,
-                fontSize = (46f * textScale).sp,
+                fontSize = (46f * dateScale).coerceIn(30f, 76f).sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.8.sp,
-                lineHeight = (48f * textScale).sp
+                lineHeight = (48f * dateScale).coerceIn(32f, 78f).sp
             )
             Text(
                 text = "$fullDateSubText  •  $timeSubText".uppercase(),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.64f),
                 fontFamily = JakartaFontFamily,
-                fontSize = (10.5f * textScale).sp,
+                fontSize = (10.5f * dateScale).coerceIn(8.5f, 18f).sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.6.sp
             )
