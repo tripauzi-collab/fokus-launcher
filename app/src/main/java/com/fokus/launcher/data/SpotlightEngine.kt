@@ -60,7 +60,7 @@ object SpotlightEngine {
         val value = runCatching { MathParser(cleaned).parse() }.getOrNull() ?: return null
         if (value.isNaN() || value.isInfinite()) return null
 
-        val symbols = DecimalFormatSymbols(Locale("id", "ID")).apply {
+        val symbols = DecimalFormatSymbols(Locale.forLanguageTag("id-ID")).apply {
             groupingSeparator = '.'
             decimalSeparator = ','
         }
@@ -84,21 +84,29 @@ object SpotlightEngine {
     }
 
     /**
-     * Smart fuzzy + acronym app ranking:
+     * Smart fuzzy + acronym app ranking with frequency boost:
      * "wa" -> WhatsApp, "ig" -> Instagram, "yt" -> YouTube, "tkp" -> Tokopedia, "btn" -> balé by BTN.
      */
-    fun rankApps(apps: List<AppInfo>, rawQuery: String): List<AppInfo> {
+    fun rankApps(
+        apps: List<AppInfo>,
+        rawQuery: String,
+        launchCounts: Map<String, Int> = emptyMap()
+    ): List<AppInfo> {
         val q = rawQuery.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) return apps
 
         val scored = ArrayList<Pair<AppInfo, Int>>(apps.size)
         for (app in apps) {
-            val score = scoreApp(app.label, q)
-            if (score > 0) {
-                scored.add(app to score)
+            val baseScore = scoreApp(app.label, q)
+            if (baseScore > 0) {
+                val freqBoost = ((launchCounts[app.packageName] ?: 0).coerceAtMost(40)) * 3
+                scored.add(app to (baseScore + freqBoost))
             }
         }
-        scored.sortWith(compareByDescending<Pair<AppInfo, Int>> { it.second }.thenBy { it.first.label.lowercase(Locale.ROOT) })
+        scored.sortWith(
+            compareByDescending<Pair<AppInfo, Int>> { it.second }
+                .thenBy { it.first.label.lowercase(Locale.ROOT) }
+        )
         return scored.map { it.first }
     }
 

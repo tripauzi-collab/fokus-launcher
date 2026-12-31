@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -93,18 +95,31 @@ sealed interface DrawerEntry {
     }
 }
 
-fun buildDrawerEntries(apps: List<AppInfo>): Pair<List<DrawerEntry>, Map<Char, Int>> {
+fun buildDrawerEntries(
+    apps: List<AppInfo>,
+    launchCounts: Map<String, Int> = emptyMap(),
+    sortFrequentPerLetter: Boolean = true
+): Pair<List<DrawerEntry>, Map<Char, Int>> {
     val entries = ArrayList<DrawerEntry>(apps.size + 28)
     val indexMap = HashMap<Char, Int>(28)
-    var lastLetter: Char? = null
-    for (app in apps) {
-        val letter = app.firstLetter
-        if (letter != lastLetter) {
-            indexMap[letter] = entries.size
-            entries.add(DrawerEntry.Header(letter))
-            lastLetter = letter
+    val grouped = apps.groupBy { it.firstLetter }
+    val orderedLetters = grouped.keys.sorted()
+    val frequencyComparator = compareByDescending<AppInfo> { launchCounts[it.packageName] ?: 0 }
+        .thenBy { it.label.lowercase() }
+
+    for (letter in orderedLetters) {
+        val sectionApps = grouped[letter].orEmpty()
+        if (sectionApps.isEmpty()) continue
+        val orderedApps = if (sortFrequentPerLetter && launchCounts.isNotEmpty()) {
+            sectionApps.sortedWith(frequencyComparator)
+        } else {
+            sectionApps
         }
-        entries.add(DrawerEntry.App(app))
+        indexMap[letter] = entries.size
+        entries.add(DrawerEntry.Header(letter))
+        for (app in orderedApps) {
+            entries.add(DrawerEntry.App(app))
+        }
     }
     return entries to indexMap
 }
@@ -142,6 +157,11 @@ fun AppDrawerScreen(
     val focusRequester = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val fallbackViewportPx = remember(configuration.screenHeightDp, density) {
+        with(density) { (configuration.screenHeightDp.dp - 130.dp).coerceAtLeast(320.dp).toPx() }
+    }
     val activeFont = remember(settings.fontPreset) { resolveFontFamily(settings.fontPreset) }
 
     LaunchedEffect(copiedMathValue) {
@@ -182,8 +202,12 @@ fun AppDrawerScreen(
             emptyList()
         }
     }
-    val rankedSearchApps = remember(trimmedQuery, allApps) {
-        if (isSearching) SpotlightEngine.rankApps(allApps, trimmedQuery) else emptyList()
+    val rankedSearchApps = remember(trimmedQuery, allApps, settings.appLaunchCounts) {
+        if (isSearching) {
+            SpotlightEngine.rankApps(allApps, trimmedQuery, settings.appLaunchCounts)
+        } else {
+            emptyList()
+        }
     }
 
     val entries: List<DrawerEntry> = remember(isSearching, rankedSearchApps, defaultEntries) {
@@ -199,17 +223,24 @@ fun AppDrawerScreen(
             if (query.isNotEmpty()) query = ""
             val target = defaultLetterIndexMap[scrubLetter]
             if (target != null && defaultEntries.isNotEmpty()) {
-                val current = listState.firstVisibleItemIndex
-                val delta = target - current
-                if (abs(delta) > 10) {
+                val viewportH = listState.layoutInfo.viewportSize.height
+                val effectiveViewportH = if (viewportH > 0) viewportH.toFloat() else fallbackViewportPx
+                // Negative scrollOffset positions the target letter header ~38% down the list (vertical middle thumb zone)
+                val centerOffsetPx = -(effectiveViewportH * 0.38f).toInt()
+
+                val visibleItems = listState.layoutInfo.visibleItemsInfo
+                val currentCenterIndex = visibleItems.getOrNull(visibleItems.size / 2)?.index
+                    ?: listState.firstVisibleItemIndex
+                val delta = target - currentCenterIndex
+                if (abs(delta) > 12) {
                     val nearStart = if (delta > 0) {
                         (target - 5).coerceAtLeast(0)
                     } else {
                         (target + 5).coerceAtMost(defaultEntries.lastIndex)
                     }
-                    listState.scrollToItem(nearStart)
+                    listState.scrollToItem(nearStart, centerOffsetPx)
                 }
-                listState.animateScrollToItem(target)
+                listState.animateScrollToItem(target, centerOffsetPx)
             }
         }
     }
@@ -601,7 +632,7 @@ fun AppDrawerScreen(
             }
 
             item(key = "bottom_spacer", contentType = "spacer") {
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(if (isSearching) 28.dp else 320.dp))
             }
         }
     }

@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -83,6 +84,8 @@ import com.fokus.launcher.ui.HomeClockData
 import com.fokus.launcher.ui.HomeScreen
 import com.fokus.launcher.ui.MindfulPauseOverlay
 import com.fokus.launcher.ui.NiagaraAlphabetRail
+import com.fokus.launcher.ui.QuickGoogleSearchOverlay
+import com.fokus.launcher.ui.QuickSearchEngine
 import com.fokus.launcher.ui.SettingsScreen
 import com.fokus.launcher.ui.buildDrawerEntries
 import com.fokus.launcher.ui.theme.FokusLauncherTheme
@@ -113,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
     private var showFocusHub by mutableStateOf(false)
+    private var showQuickGoogle by mutableStateOf(false)
     private var pendingMindfulApp by mutableStateOf<AppInfo?>(null)
     private var scrubLetter by mutableStateOf<Char?>(null)
     private var scrubTick by mutableIntStateOf(0)
@@ -235,6 +239,9 @@ class MainActivity : ComponentActivity() {
                         pendingMindfulApp = null
                         preferences.recordMindfulSave(todayIsoString())
                     }
+                    showQuickGoogle -> {
+                        showQuickGoogle = false
+                    }
                     showFocusHub -> {
                         showFocusHub = false
                     }
@@ -305,7 +312,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Prevent edge overlay from colliding with Home swipe-up or Niagara Alphabet Rail
-            LaunchedEffect(currentScreen, isAccessibilityEnabled) {
+            LaunchedEffect(currentScreen, showFocusHub, showQuickGoogle, isAccessibilityEnabled) {
                 syncEdgeSuppression()
             }
 
@@ -338,8 +345,16 @@ class MainActivity : ComponentActivity() {
             val availableLetters = remember(visibleApps) {
                 visibleApps.map { it.firstLetter }.distinct().sorted()
             }
-            val (defaultDrawerEntries, defaultLetterIndexMap) = remember(visibleApps) {
-                buildDrawerEntries(visibleApps)
+            val (defaultDrawerEntries, defaultLetterIndexMap) = remember(
+                visibleApps,
+                settings.appLaunchCounts,
+                settings.sortFrequentPerLetter
+            ) {
+                buildDrawerEntries(
+                    apps = visibleApps,
+                    launchCounts = settings.appLaunchCounts,
+                    sortFrequentPerLetter = settings.sortFrequentPerLetter
+                )
             }
 
             val todayIso = remember(nowMillis / 60_000L) { todayIsoString() }
@@ -398,7 +413,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            val isHomeActive = currentScreen == LauncherScreen.HOME && !showFocusHub && pendingMindfulApp == null
+            val isHomeActive = currentScreen == LauncherScreen.HOME &&
+                !showFocusHub &&
+                !showQuickGoogle &&
+                pendingMindfulApp == null
             val homeAlpha by animateFloatAsState(
                 targetValue = if (isHomeActive) 1f else 0.22f,
                 animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
@@ -470,6 +488,7 @@ class MainActivity : ComponentActivity() {
                             onSwipeUp = { performGesture(settings.swipeUpAction) },
                             onSwipeDown = { performGesture(settings.swipeDownAction) },
                             onDoubleTap = { performGesture(settings.doubleTapAction) },
+                            onBottomHorizontalSwipe = { performGesture(settings.bottomSwipeAction) },
                             modifier = Modifier.graphicsLayer {
                                 alpha = homeAlpha
                                 scaleX = homeScale
@@ -581,6 +600,9 @@ class MainActivity : ComponentActivity() {
                                 onSwipeUpChange = { preferences.setSwipeUpAction(it) },
                                 onSwipeDownChange = { preferences.setSwipeDownAction(it) },
                                 onDoubleTapChange = { preferences.setDoubleTapAction(it) },
+                                onBottomSwipeChange = { preferences.setBottomSwipeAction(it) },
+                                onSortFrequentChange = { preferences.setSortFrequentPerLetter(it) },
+                                onResetLaunchCounts = { preferences.resetAppLaunchCounts() },
                                 onOpenAccessibilitySettings = { openAccessibilitySettings() },
                                 onOpenSelfAppInfo = { appRepository.openAppInfo(packageName) },
                                 onPickWidget = { launchWidgetPicker() },
@@ -601,7 +623,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && pendingMindfulApp == null) {
+                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && !showQuickGoogle && pendingMindfulApp == null) {
                             // Right-hand Niagara Alphabet Rail (visible in Drawer, invisible on Home)
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
@@ -674,6 +696,31 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        // Instant Gesture Quick Google Search Bar (auto-focused keyboard + multi-engine + math + history)
+                        AnimatedVisibility(
+                            visible = showQuickGoogle,
+                            enter = fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 16 },
+                            exit = fadeOut(tween(130, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { -it / 18 }
+                        ) {
+                            QuickGoogleSearchOverlay(
+                                recentQueries = settings.recentGoogleQueries,
+                                hideStatusBar = settings.hideStatusBar,
+                                onSearch = { q, engine ->
+                                    preferences.recordGoogleQuery(q)
+                                    showQuickGoogle = false
+                                    launchQuickEngineSearch(q, engine)
+                                },
+                                onOpenVoiceSearch = {
+                                    showQuickGoogle = false
+                                    openGoogleVoiceSearch()
+                                },
+                                onClearHistory = { preferences.clearGoogleQueries() },
+                                onDismiss = { showQuickGoogle = false }
+                            )
+                        }
+
                         // Mindful Breathing Pause Overlay ("Jeda Sadar") before launching guarded apps
                         val activeMindful = pendingMindfulApp
                         AnimatedVisibility(
@@ -693,6 +740,7 @@ class MainActivity : ComponentActivity() {
                                     onProceedOpen = {
                                         val target = activeMindful
                                         pendingMindfulApp = null
+                                        preferences.recordAppLaunch(target.packageName)
                                         appRepository.launchApp(target)
                                     }
                                 )
@@ -804,8 +852,8 @@ class MainActivity : ComponentActivity() {
 
     private fun syncEdgeSuppression() {
         val service = FokusAccessibilityService.instance ?: return
-        if (!isActivityResumed) {
-            // Outside Fokus Launcher (WhatsApp, IG, Chrome, etc.): all 3 edges 100% active!
+        if (!isActivityResumed || showQuickGoogle || showFocusHub) {
+            // Outside Fokus Launcher or while modal overlay is open: all 3 edges 100% active!
             service.setLauncherEdgeSuppression(
                 suppressLeft = false,
                 suppressRight = false,
@@ -952,6 +1000,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         drawerAutoFocusSearch = false
         showFocusHub = false
+        showQuickGoogle = false
         pendingMindfulApp = null
         currentScreen = LauncherScreen.HOME
     }
@@ -1091,6 +1140,9 @@ class MainActivity : ComponentActivity() {
                 drawerAutoFocusSearch = true
                 currentScreen = LauncherScreen.DRAWER
             }
+            GestureAction.QUICK_GOOGLE_SEARCH -> {
+                showQuickGoogle = true
+            }
             GestureAction.OPEN_FOCUS_HUB -> {
                 showFocusHub = true
             }
@@ -1106,6 +1158,7 @@ class MainActivity : ComponentActivity() {
         if (app.packageName in preferences.settings.value.mindfulPackages) {
             pendingMindfulApp = app
         } else {
+            preferences.recordAppLaunch(app.packageName)
             appRepository.launchApp(app)
         }
     }
@@ -1153,12 +1206,52 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openWebSearch(query: String) {
+        val encoded = Uri.encode(query)
+        openExternalUri("https://www.google.com/search?q=$encoded")
+    }
+
+    private fun launchQuickEngineSearch(query: String, engine: QuickSearchEngine) {
+        val encoded = Uri.encode(query)
+        when (engine) {
+            QuickSearchEngine.GOOGLE -> openWebSearch(query)
+            QuickSearchEngine.YOUTUBE -> openExternalUri("https://www.youtube.com/results?search_query=$encoded")
+            QuickSearchEngine.MAPS -> {
+                val opened = runCatching {
+                    val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(geo)
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    openExternalUri("https://www.google.com/maps/search/?api=1&query=$encoded")
+                }
+            }
+            QuickSearchEngine.SHOPEE -> openExternalUri("https://shopee.co.id/search?keyword=$encoded")
+            QuickSearchEngine.PLAY_STORE -> openPlayStoreSearch(query)
+        }
+    }
+
+    private fun openExternalUri(url: String) {
         runCatching {
-            val encoded = Uri.encode(query)
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$encoded")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)
+        }
+    }
+
+    private fun openGoogleVoiceSearch() {
+        val voiceCommand = Intent(Intent.ACTION_VOICE_COMMAND).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val webVoice = Intent(RecognizerIntent.ACTION_WEB_SEARCH).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(voiceCommand) }.onFailure {
+            runCatching { startActivity(webVoice) }.onFailure {
+                openExternalUri("https://www.google.com")
+            }
         }
     }
 

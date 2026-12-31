@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.fokus.launcher.R
 import com.fokus.launcher.data.AppInfo
+import com.fokus.launcher.data.GestureAction
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherSettings
 import com.fokus.launcher.data.LauncherTemplate
@@ -99,6 +100,7 @@ import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.OswaldFontFamily
 import com.fokus.launcher.ui.theme.resolveFontFamily
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @Immutable
 data class HomeClockData(
@@ -148,6 +150,7 @@ fun HomeScreen(
     onSwipeUp: () -> Unit,
     onSwipeDown: () -> Unit,
     onDoubleTap: () -> Unit,
+    onBottomHorizontalSwipe: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -231,46 +234,70 @@ fun HomeScreen(
                     onLongPress = { onOpenSettings() }
                 )
             }
-            // Dedicated Horizontal Theme-Switch Swipe Zone (upper 62% of screen, safely inset from left/right edges)
-            .pointerInput(settings.swipeSwitchTemplate, horizSwipeThresholdPx, edgeGuardPx, onSwipeTemplate) {
-                if (!settings.swipeSwitchTemplate) return@pointerInput
+            // Dedicated Horizontal Swipe Zones (inset 36.dp from left/right edges so Alphabet Rails & Back stay clear):
+            // - Upper 62%: quick template switcher
+            // - Lower 38% (thumb zone): configurable quick gesture (default: Quick Google Search!)
+            .pointerInput(
+                settings.swipeSwitchTemplate,
+                settings.bottomSwipeAction,
+                horizSwipeThresholdPx,
+                edgeGuardPx,
+                onSwipeTemplate,
+                onBottomHorizontalSwipe
+            ) {
+                val canSwitchTemplate = settings.swipeSwitchTemplate
+                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE
+                if (!canSwitchTemplate && !canBottomSwipe) return@pointerInput
                 var totalX = 0f
-                var inThemeZone = false
+                var inUpperZone = false
+                var inLowerZone = false
                 var fired = false
                 detectHorizontalDragGestures(
                     onDragStart = { startOffset ->
                         totalX = 0f
                         fired = false
                         val inHorizSafe = startOffset.x > edgeGuardPx && startOffset.x < (size.width - edgeGuardPx)
-                        val inUpperArea = startOffset.y < (size.height * 0.62f)
-                        inThemeZone = inHorizSafe && inUpperArea
+                        val splitY = size.height * 0.62f
+                        inUpperZone = inHorizSafe && canSwitchTemplate && startOffset.y < splitY
+                        inLowerZone = inHorizSafe && canBottomSwipe && startOffset.y >= splitY
                     },
                     onHorizontalDrag = { _, dragAmount ->
-                        if (inThemeZone && !fired) {
-                            totalX += dragAmount
-                            if (totalX < -horizSwipeThresholdPx) {
-                                fired = true
-                                lastSwipeDir = 1
-                                templateSwipeTick += 1
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSwipeTemplate(1)
-                            } else if (totalX > horizSwipeThresholdPx) {
-                                fired = true
-                                lastSwipeDir = -1
-                                templateSwipeTick += 1
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSwipeTemplate(-1)
+                        if (!fired) {
+                            if (inUpperZone) {
+                                totalX += dragAmount
+                                if (totalX < -horizSwipeThresholdPx) {
+                                    fired = true
+                                    lastSwipeDir = 1
+                                    templateSwipeTick += 1
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSwipeTemplate(1)
+                                } else if (totalX > horizSwipeThresholdPx) {
+                                    fired = true
+                                    lastSwipeDir = -1
+                                    templateSwipeTick += 1
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSwipeTemplate(-1)
+                                }
+                            } else if (inLowerZone) {
+                                totalX += dragAmount
+                                if (abs(totalX) > horizSwipeThresholdPx) {
+                                    fired = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onBottomHorizontalSwipe()
+                                }
                             }
                         }
                     },
                     onDragEnd = {
                         totalX = 0f
-                        inThemeZone = false
+                        inUpperZone = false
+                        inLowerZone = false
                         fired = false
                     },
                     onDragCancel = {
                         totalX = 0f
-                        inThemeZone = false
+                        inUpperZone = false
+                        inLowerZone = false
                         fired = false
                     }
                 )

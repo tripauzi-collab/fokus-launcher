@@ -99,6 +99,7 @@ enum class GestureAction(val label: String) {
     LOCK_SCREEN("Kunci Layar (Lock Screen)"),
     OPEN_DRAWER("Buka App Drawer"),
     OPEN_SEARCH("Buka Fokus Spotlight"),
+    QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
     OPEN_FOCUS_HUB("Buka Fokus Hub (Timer & Checklist)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
@@ -130,9 +131,12 @@ data class LauncherSettings(
     val edgeGestureSensitivityDp: Float = 20.0f,
     val hideGlobalNavBar: Boolean = false,
     val swipeSwitchTemplate: Boolean = true,
+    val sortFrequentPerLetter: Boolean = true,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
     val customAppLabels: Map<String, String> = emptyMap(),
+    val appLaunchCounts: Map<String, Int> = emptyMap(),
+    val recentGoogleQueries: List<String> = emptyList(),
     val mindfulPackages: Set<String> = emptySet(),
     val mindfulPauseSeconds: Int = 4,
     val mindfulSavedDate: String = "",
@@ -151,6 +155,7 @@ data class LauncherSettings(
     val swipeUpAction: GestureAction = GestureAction.OPEN_DRAWER,
     val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
     val doubleTapAction: GestureAction = GestureAction.LOCK_SCREEN,
+    val bottomSwipeAction: GestureAction = GestureAction.QUICK_GOOGLE_SEARCH,
     val pinnedWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 )
 
@@ -210,9 +215,12 @@ class LauncherPreferences(context: Context) {
             edgeGestureSensitivityDp = prefs.getFloat(KEY_EDGE_SENSITIVITY, 20.0f).coerceIn(14f, 32f),
             hideGlobalNavBar = prefs.getBoolean(KEY_HIDE_GLOBAL_NAV_BAR, false),
             swipeSwitchTemplate = prefs.getBoolean(KEY_SWIPE_SWITCH_TEMPLATE, true),
+            sortFrequentPerLetter = prefs.getBoolean(KEY_SORT_FREQUENT_PER_LETTER, true),
             favoritePackages = favs,
             hiddenPackages = hidden,
             customAppLabels = decodeStringMap(prefs.getString(KEY_CUSTOM_LABELS, null)),
+            appLaunchCounts = decodeIntMap(prefs.getString(KEY_LAUNCH_COUNTS, null)),
+            recentGoogleQueries = decodeStringList(prefs.getString(KEY_RECENT_GOOGLE, null)),
             mindfulPackages = mindful,
             mindfulPauseSeconds = prefs.getInt(KEY_MINDFUL_SECONDS, 4).coerceIn(3, 8),
             mindfulSavedDate = prefs.getString(KEY_MINDFUL_SAVED_DATE, "") ?: "",
@@ -231,6 +239,7 @@ class LauncherPreferences(context: Context) {
             swipeUpAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_UP, null), GestureAction.OPEN_DRAWER),
             swipeDownAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_DOWN, null), GestureAction.EXPAND_NOTIFICATIONS),
             doubleTapAction = doubleTap,
+            bottomSwipeAction = enumValueOrDefault(prefs.getString(KEY_BOTTOM_SWIPE, null), GestureAction.QUICK_GOOGLE_SEARCH),
             pinnedWidgetId = prefs.getInt(KEY_WIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         )
     }
@@ -253,9 +262,12 @@ class LauncherPreferences(context: Context) {
             .putFloat(KEY_EDGE_SENSITIVITY, next.edgeGestureSensitivityDp)
             .putBoolean(KEY_HIDE_GLOBAL_NAV_BAR, next.hideGlobalNavBar)
             .putBoolean(KEY_SWIPE_SWITCH_TEMPLATE, next.swipeSwitchTemplate)
+            .putBoolean(KEY_SORT_FREQUENT_PER_LETTER, next.sortFrequentPerLetter)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
             .putString(KEY_CUSTOM_LABELS, encodeStringMap(next.customAppLabels))
+            .putString(KEY_LAUNCH_COUNTS, encodeIntMap(next.appLaunchCounts))
+            .putString(KEY_RECENT_GOOGLE, encodeStringList(next.recentGoogleQueries))
             .putStringSet(KEY_MINDFUL_PKGS, next.mindfulPackages)
             .putInt(KEY_MINDFUL_SECONDS, next.mindfulPauseSeconds)
             .putString(KEY_MINDFUL_SAVED_DATE, next.mindfulSavedDate)
@@ -274,6 +286,7 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_SWIPE_UP, next.swipeUpAction.name)
             .putString(KEY_SWIPE_DOWN, next.swipeDownAction.name)
             .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
+            .putString(KEY_BOTTOM_SWIPE, next.bottomSwipeAction.name)
             .putInt(KEY_WIDGET_ID, next.pinnedWidgetId)
             .apply()
     }
@@ -327,6 +340,24 @@ class LauncherPreferences(context: Context) {
         }
         current.copy(customAppLabels = next)
     }
+
+    fun recordAppLaunch(packageName: String) = update { current ->
+        val next = current.appLaunchCounts.toMutableMap()
+        val prev = next[packageName] ?: 0
+        next[packageName] = (prev + 1).coerceAtMost(99999)
+        current.copy(appLaunchCounts = next)
+    }
+
+    fun resetAppLaunchCounts() = update { it.copy(appLaunchCounts = emptyMap()) }
+
+    fun recordGoogleQuery(query: String) = update { current ->
+        val cleaned = query.trim().take(80)
+        if (cleaned.isEmpty()) return@update current
+        val next = listOf(cleaned) + current.recentGoogleQueries.filterNot { it.equals(cleaned, ignoreCase = true) }
+        current.copy(recentGoogleQueries = next.take(5))
+    }
+
+    fun clearGoogleQueries() = update { it.copy(recentGoogleQueries = emptyList()) }
 
     fun toggleMindfulPackage(packageName: String) = update { current ->
         val next = if (packageName in current.mindfulPackages) {
@@ -394,6 +425,7 @@ class LauncherPreferences(context: Context) {
     fun setEdgeGestureSensitivityDp(dp: Float) = update { it.copy(edgeGestureSensitivityDp = dp.coerceIn(14f, 32f)) }
     fun setHideGlobalNavBar(hide: Boolean) = update { it.copy(hideGlobalNavBar = hide) }
     fun setSwipeSwitchTemplate(enabled: Boolean) = update { it.copy(swipeSwitchTemplate = enabled) }
+    fun setSortFrequentPerLetter(enabled: Boolean) = update { it.copy(sortFrequentPerLetter = enabled) }
     fun setUserName(name: String) = update { it.copy(userName = name.take(24)) }
     fun setLocationTag(tag: String) = update { it.copy(locationTag = tag.take(30)) }
     fun setUseBuiltInWallpaper(use: Boolean) = update { it.copy(useBuiltInWallpaper = use) }
@@ -405,6 +437,7 @@ class LauncherPreferences(context: Context) {
     fun setSwipeUpAction(action: GestureAction) = update { it.copy(swipeUpAction = action) }
     fun setSwipeDownAction(action: GestureAction) = update { it.copy(swipeDownAction = action) }
     fun setDoubleTapAction(action: GestureAction) = update { it.copy(doubleTapAction = action) }
+    fun setBottomSwipeAction(action: GestureAction) = update { it.copy(bottomSwipeAction = action) }
     fun setPinnedWidgetId(widgetId: Int) = update { it.copy(pinnedWidgetId = widgetId) }
 
     private inline fun <reified T : Enum<T>> enumValueOrDefault(name: String?, default: T): T {
@@ -432,6 +465,48 @@ class LauncherPreferences(context: Context) {
             }
             result
         }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeIntMap(map: Map<String, Int>): String {
+        if (map.isEmpty()) return ""
+        val obj = JSONObject()
+        map.forEach { (k, v) -> if (v > 0) obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeIntMap(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, Int>(obj.length())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val count = obj.optInt(key, 0)
+                if (count > 0) result[key] = count
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeStringList(items: List<String>): String {
+        if (items.isEmpty()) return ""
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    private fun decodeStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i, "").trim()
+                if (item.isNotEmpty()) list.add(item)
+            }
+            list
+        }.getOrDefault(emptyList())
     }
 
     private fun encodeFocusTasks(tasks: List<FocusTask>): String {
@@ -481,9 +556,12 @@ class LauncherPreferences(context: Context) {
         private const val KEY_EDGE_SENSITIVITY = "edge_gesture_sensitivity"
         private const val KEY_HIDE_GLOBAL_NAV_BAR = "hide_global_nav_bar"
         private const val KEY_SWIPE_SWITCH_TEMPLATE = "swipe_switch_template"
+        private const val KEY_SORT_FREQUENT_PER_LETTER = "sort_frequent_per_letter"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_CUSTOM_LABELS = "custom_app_labels"
+        private const val KEY_LAUNCH_COUNTS = "app_launch_counts"
+        private const val KEY_RECENT_GOOGLE = "recent_google_queries"
         private const val KEY_MINDFUL_PKGS = "mindful_packages"
         private const val KEY_MINDFUL_SECONDS = "mindful_pause_seconds"
         private const val KEY_MINDFUL_SAVED_DATE = "mindful_saved_date"
@@ -502,6 +580,7 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SWIPE_UP = "swipe_up"
         private const val KEY_SWIPE_DOWN = "swipe_down"
         private const val KEY_DOUBLE_TAP = "double_tap"
+        private const val KEY_BOTTOM_SWIPE = "bottom_swipe"
         private const val KEY_WIDGET_ID = "pinned_widget_id"
         private const val KEY_MIGRATED_V21_LOCK = "migrated_v21_lock"
         private const val KEY_MIGRATED_V25_ICONS = "migrated_v25_icons"

@@ -140,6 +140,9 @@ fun SettingsScreen(
     onSwipeUpChange: (GestureAction) -> Unit,
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
+    onBottomSwipeChange: (GestureAction) -> Unit,
+    onSortFrequentChange: (Boolean) -> Unit,
+    onResetLaunchCounts: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit,
     onPickWidget: () -> Unit,
@@ -269,6 +272,7 @@ fun SettingsScreen(
                     onSwipeUpChange = onSwipeUpChange,
                     onSwipeDownChange = onSwipeDownChange,
                     onDoubleTapChange = onDoubleTapChange,
+                    onBottomSwipeChange = onBottomSwipeChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenSelfAppInfo = onOpenSelfAppInfo
                 )
@@ -278,6 +282,8 @@ fun SettingsScreen(
                     hiddenApps = hiddenApps,
                     mindfulApps = mindfulApps,
                     savedTodayCount = savedTodayCount,
+                    onSortFrequentChange = onSortFrequentChange,
+                    onResetLaunchCounts = onResetLaunchCounts,
                     onPickWidget = onPickWidget,
                     onRemoveWidget = onRemoveWidget,
                     onUnhideApp = onUnhideApp,
@@ -459,8 +465,8 @@ private fun SettingsHubPage(
             }
             SettingsHubRow(
                 iconRes = R.drawable.ic_cat_widget,
-                title = "Widget & Aplikasi Tersembunyi",
-                subtitle = "$widgetStatus • $hiddenAppsCount aplikasi disembunyikan",
+                title = "Widget & Aplikasi",
+                subtitle = "${if (settings.sortFrequentPerLetter) "Urut Pintar aktif" else "Urut A–Z"} • $widgetStatus • $hiddenAppsCount tersembunyi",
                 onClick = { onOpenPage(SettingsPage.WIDGETS_APPS) }
             )
         }
@@ -1087,6 +1093,7 @@ private fun GesturesSubPage(
     onSwipeUpChange: (GestureAction) -> Unit,
     onSwipeDownChange: (GestureAction) -> Unit,
     onDoubleTapChange: (GestureAction) -> Unit,
+    onBottomSwipeChange: (GestureAction) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit
 ) {
@@ -1201,7 +1208,8 @@ private fun GesturesSubPage(
                             Text(
                                 text = "• Di aplikasi lain: geser tepi Kiri/Kanan → Back, geser Bawah → Home, geser Bawah & tahan → Recent Apps\n" +
                                     "• Di Home & App Drawer: tepi Kiri & Kanan bawah otomatis jadi Niagara Alphabet Scrubber (nyaman tangan kiri & kanan!)\n" +
-                                    "• Geser horizontal di area atas Home → langsung ganti Template",
+                                    "• Geser horizontal area atas Home → ganti Template\n" +
+                                    "• Geser horizontal area bawah Home (zona jempol) → Google Cepat (bisa diubah di bawah)",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp,
                                 lineHeight = 17.sp
@@ -1285,6 +1293,8 @@ private fun GesturesSubPage(
 
         item {
             SettingsCardContainer {
+                GestureSelector("Geser Kiri/Kanan Area Bawah (Zona Jempol)", settings.bottomSwipeAction, onBottomSwipeChange)
+                Spacer(modifier = Modifier.height(14.dp))
                 GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
                 Spacer(modifier = Modifier.height(14.dp))
                 GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
@@ -1306,6 +1316,8 @@ private fun WidgetsAppsSubPage(
     hiddenApps: List<AppInfo>,
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
+    onSortFrequentChange: (Boolean) -> Unit,
+    onResetLaunchCounts: () -> Unit,
     onPickWidget: () -> Unit,
     onRemoveWidget: () -> Unit,
     onUnhideApp: (String) -> Unit,
@@ -1320,6 +1332,36 @@ private fun WidgetsAppsSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item { SectionLabel("APP DRAWER PINTAR") }
+
+        item {
+            SettingsCardContainer {
+                ToggleRow(
+                    title = "Urutkan Sering Dibuka per Huruf",
+                    subtitle = "Di dalam tiap huruf A–Z, aplikasi yang paling sering dibuka otomatis naik ke atas. Lompatan alfabet juga berhenti nyaman di tengah layar.",
+                    checked = settings.sortFrequentPerLetter,
+                    onCheckedChange = onSortFrequentChange
+                )
+                if (settings.appLaunchCounts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${settings.appLaunchCounts.size} aplikasi tercatat lokal di HP",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                        OutlinedButton(onClick = onResetLaunchCounts) {
+                            Text("Reset Urutan", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
 
         item { SectionLabel("FOKUS HUB & JEDA SADAR (ANTI-DOOMSCROLL)") }
 
