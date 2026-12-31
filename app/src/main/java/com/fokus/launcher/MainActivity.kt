@@ -9,12 +9,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -98,6 +103,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
     private lateinit var batteryManager: BatteryManager
+    private var cameraManager: CameraManager? = null
+    private var torchCameraId: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
@@ -108,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private var currentWidgetView by mutableStateOf<AppWidgetHostView?>(null)
     private var nowMillis by mutableStateOf(System.currentTimeMillis())
     private var batteryPercent by mutableIntStateOf(100)
+    private var isFlashlightOn by mutableStateOf(false)
 
     private var isAccessibilityEnabled by mutableStateOf(false)
     private var showAccessibilityDialog by mutableStateOf(false)
@@ -118,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private var isActivityResumed = false
     private var isTimeReceiverRegistered = false
     private var isWidgetHostListening = false
+    private var isTorchCallbackRegistered = false
     private var packagesDirty = false
 
     // In-app updater state
@@ -184,6 +194,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId == torchCameraId || torchCameraId == null) {
+                isFlashlightOn = enabled
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -202,6 +220,8 @@ class MainActivity : ComponentActivity() {
         appWidgetManager = AppWidgetManager.getInstance(applicationContext)
         appWidgetHost = AppWidgetHost(applicationContext, APPWIDGET_HOST_ID)
         batteryManager = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        cameraManager = runCatching { getSystemService(Context.CAMERA_SERVICE) as CameraManager }.getOrNull()
+        torchCameraId = resolveBackFlashCameraId()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -296,6 +316,7 @@ class MainActivity : ComponentActivity() {
                 val nowDate = Date(nowMillis)
                 val calendar = Calendar.getInstance().apply { time = nowDate }
                 val hour24 = calendar.get(Calendar.HOUR_OF_DAY)
+                val minuteOfHour = calendar.get(Calendar.MINUTE)
                 val greetingPrefix = when (hour24) {
                     in 5..11 -> "GOOD MORNING"
                     in 12..16 -> "GOOD AFTERNOON"
@@ -334,7 +355,9 @@ class MainActivity : ComponentActivity() {
                     monthFullText = monthFull,
                     monthNumberText = monthNum,
                     hourText = SimpleDateFormat(hourPattern, Locale.ENGLISH).format(nowDate),
-                    minuteText = SimpleDateFormat("mm", Locale.ENGLISH).format(nowDate)
+                    minuteText = SimpleDateFormat("mm", Locale.ENGLISH).format(nowDate),
+                    dayProgressFraction = ((hour24 * 60 + minuteOfHour) / 1440f).coerceIn(0f, 1f),
+                    hourProgressFraction = (minuteOfHour / 60f).coerceIn(0f, 1f)
                 )
             }
 
@@ -390,6 +413,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             clock = clock,
                             batteryPercent = batteryPercent,
+                            isFlashlightOn = isFlashlightOn,
                             favoriteApps = favoriteApps,
                             settings = settings,
                             widgetView = currentWidgetView,
@@ -403,6 +427,8 @@ class MainActivity : ComponentActivity() {
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                             onMediaNext = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
+                            onToggleFlashlight = { toggleFlashlight() },
+                            onOpenCamera = { openCameraApp() },
                             onSwipeUp = { performGesture(settings.swipeUpAction) },
                             onSwipeDown = { performGesture(settings.swipeDownAction) },
                             onDoubleTap = { performGesture(settings.doubleTapAction) },
@@ -777,6 +803,13 @@ class MainActivity : ComponentActivity() {
                 isWidgetHostListening = true
             }
         }
+
+        if (!isTorchCallbackRegistered && cameraManager != null) {
+            runCatching {
+                cameraManager?.registerTorchCallback(torchCallback, mainHandler)
+                isTorchCallbackRegistered = true
+            }
+        }
     }
 
     override fun onPause() {
@@ -798,6 +831,10 @@ class MainActivity : ComponentActivity() {
             runCatching { appWidgetHost.stopListening() }
             isWidgetHostListening = false
         }
+        if (isTorchCallbackRegistered) {
+            runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
+            isTorchCallbackRegistered = false
+        }
     }
 
     override fun onDestroy() {
@@ -817,6 +854,47 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(-1)
         if (cap in 0..100 && cap != batteryPercent) {
             batteryPercent = cap
+        }
+    }
+
+    private fun resolveBackFlashCameraId(): String? = runCatching {
+        val cm = cameraManager ?: return null
+        cm.cameraIdList.firstOrNull { id ->
+            val chars = cm.getCameraCharacteristics(id)
+            val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val isBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            hasFlash && isBack
+        } ?: cm.cameraIdList.firstOrNull { id ->
+            cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    }.getOrNull()
+
+    private fun toggleFlashlight() {
+        val cm = cameraManager ?: return
+        val id = torchCameraId ?: resolveBackFlashCameraId()?.also { torchCameraId = it } ?: return
+        val next = !isFlashlightOn
+        runCatching {
+            cm.setTorchMode(id, next)
+            isFlashlightOn = next
+        }
+    }
+
+    private fun openCameraApp() {
+        val launched = runCatching {
+            val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
+
+        if (!launched) {
+            runCatching {
+                val fallback = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+            }
         }
     }
 

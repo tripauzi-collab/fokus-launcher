@@ -28,12 +28,12 @@ enum class LauncherTemplate(
         subtitle = "Puncak gunung obsidian gelap, jam Swiss kontras tebal-tipis, list fokus"
     ),
     CUPERTINO_GLASS(
-        label = "Cupertino Glass",
-        subtitle = "Jam raksasa efek Apple Liquid Glass ala Lock Screen iPhone, dock kaca monokrom"
+        label = "iOS 26 Glass",
+        subtitle = "Jam tinggi Liquid Glass + efek Depth hutan pinus berkabut ala Lock Screen iOS 26"
     ),
     TITANIUM_DECK(
-        label = "Titanium Deck",
-        subtitle = "Kapsul Dynamic & bento widget kaca monokrom ala iPhone Pro Titanium, minimalis"
+        label = "Noir Gold",
+        subtitle = "AMOLED hitam pekat Quiet Luxury, jam tinggi emas hangat & 3 widget mini iPhone"
     )
 }
 
@@ -285,7 +285,7 @@ class LauncherPreferences(context: Context) {
             LauncherTemplate.TITANIUM_DECK -> current.copy(
                 template = template,
                 themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.MONO,
+                accentPreset = AccentPreset.AMBER,
                 useBuiltInWallpaper = true,
                 showAppIcons = true,
                 wallpaperDimAlpha = 0.0f

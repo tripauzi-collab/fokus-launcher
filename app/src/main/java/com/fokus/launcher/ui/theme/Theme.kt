@@ -52,6 +52,13 @@ val OswaldFontFamily = FontFamily(
     Font(R.font.oswald_bold, FontWeight.Bold)
 )
 
+val BarlowCondensedFontFamily = FontFamily(
+    Font(R.font.barlow_condensed_medium, FontWeight.Normal),
+    Font(R.font.barlow_condensed_medium, FontWeight.Medium),
+    Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_condensed_semibold, FontWeight.Bold)
+)
+
 fun resolveFontFamily(preset: FontPreset): FontFamily = when (preset) {
     FontPreset.JAKARTA -> JakartaFontFamily
     FontPreset.SORA -> SoraFontFamily
