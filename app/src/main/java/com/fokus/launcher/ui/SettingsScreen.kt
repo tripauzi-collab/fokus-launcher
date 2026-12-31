@@ -103,6 +103,8 @@ private enum class SettingsPage(val title: String) {
 fun SettingsScreen(
     settings: LauncherSettings,
     hiddenApps: List<AppInfo>,
+    mindfulApps: List<AppInfo>,
+    savedTodayCount: Int,
     sampleApps: List<AppInfo>,
     isAccessibilityEnabled: Boolean,
     hasWriteSecureSettings: Boolean,
@@ -143,6 +145,9 @@ fun SettingsScreen(
     onPickWidget: () -> Unit,
     onRemoveWidget: () -> Unit,
     onUnhideApp: (String) -> Unit,
+    onToggleMindfulApp: (String) -> Unit,
+    onMindfulSecondsChange: (Int) -> Unit,
+    onOpenFocusHub: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (UpdateInfo) -> Unit,
     onOpenPlayStoreUpdate: () -> Unit,
@@ -271,9 +276,14 @@ fun SettingsScreen(
                 SettingsPage.WIDGETS_APPS -> WidgetsAppsSubPage(
                     settings = settings,
                     hiddenApps = hiddenApps,
+                    mindfulApps = mindfulApps,
+                    savedTodayCount = savedTodayCount,
                     onPickWidget = onPickWidget,
                     onRemoveWidget = onRemoveWidget,
-                    onUnhideApp = onUnhideApp
+                    onUnhideApp = onUnhideApp,
+                    onToggleMindfulApp = onToggleMindfulApp,
+                    onMindfulSecondsChange = onMindfulSecondsChange,
+                    onOpenFocusHub = onOpenFocusHub
                 )
 
                 SettingsPage.SYSTEM -> SystemUpdateSubPage(
@@ -1294,9 +1304,14 @@ private fun GesturesSubPage(
 private fun WidgetsAppsSubPage(
     settings: LauncherSettings,
     hiddenApps: List<AppInfo>,
+    mindfulApps: List<AppInfo>,
+    savedTodayCount: Int,
     onPickWidget: () -> Unit,
     onRemoveWidget: () -> Unit,
-    onUnhideApp: (String) -> Unit
+    onUnhideApp: (String) -> Unit,
+    onToggleMindfulApp: (String) -> Unit,
+    onMindfulSecondsChange: (Int) -> Unit,
+    onOpenFocusHub: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -1305,6 +1320,87 @@ private fun WidgetsAppsSubPage(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        item { SectionLabel("FOKUS HUB & JEDA SADAR (ANTI-DOOMSCROLL)") }
+
+        item {
+            SettingsCardContainer {
+                Text(
+                    text = "Jeda Sadar menahan otomatis selama beberapa detik napas sebelum membuka aplikasi pengalih fokus (seperti TikTok/Instagram).",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Hari ini: ${savedTodayCount}× distraksi tertahan  •  ${mindfulApps.size} aplikasi dijaga",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(3, 4, 6).forEach { sec ->
+                        val active = settings.mindfulPauseSeconds == sec
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .clickable { onMindfulSecondsChange(sec) }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$sec detik",
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onOpenFocusHub,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Buka Fokus Hub (Timer & Checklist)")
+                }
+            }
+        }
+
+        if (mindfulApps.isNotEmpty()) {
+            item { SectionLabel("APLIKASI DIJAGA JEDA SADAR (${mindfulApps.size})") }
+            items(mindfulApps.size) { idx ->
+                val app = mindfulApps[idx]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = app.label,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedButton(onClick = { onToggleMindfulApp(app.packageName) }) {
+                        Text("Lepas")
+                    }
+                }
+            }
+        }
+
         item { SectionLabel("WIDGET ANDROID TAMBAHAN") }
 
         item {
@@ -1718,8 +1814,8 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
     LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
     LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-    LauncherTemplate.CUPERTINO_GLASS -> R.drawable.bg_cupertino_glass
-    LauncherTemplate.TITANIUM_DECK -> R.drawable.bg_titanium_deck
+    LauncherTemplate.KYOTO_MONOLITH -> R.drawable.bg_kyoto_monolith
+    LauncherTemplate.ECLIPSE_HORIZON -> R.drawable.bg_eclipse_horizon
 }
 
 @Composable

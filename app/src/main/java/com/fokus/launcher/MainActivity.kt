@@ -73,12 +73,15 @@ import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherPreferences
 import com.fokus.launcher.data.LauncherTemplate
+import com.fokus.launcher.data.SpotlightCommandId
 import com.fokus.launcher.data.UpdateCheckResult
 import com.fokus.launcher.data.UpdateInfo
 import com.fokus.launcher.service.FokusAccessibilityService
 import com.fokus.launcher.ui.AppDrawerScreen
+import com.fokus.launcher.ui.FocusHubSheet
 import com.fokus.launcher.ui.HomeClockData
 import com.fokus.launcher.ui.HomeScreen
+import com.fokus.launcher.ui.MindfulPauseOverlay
 import com.fokus.launcher.ui.NiagaraAlphabetRail
 import com.fokus.launcher.ui.SettingsScreen
 import com.fokus.launcher.ui.buildDrawerEntries
@@ -109,6 +112,8 @@ class MainActivity : ComponentActivity() {
 
     private var allApps by mutableStateOf<List<AppInfo>>(emptyList())
     private var currentScreen by mutableStateOf(LauncherScreen.HOME)
+    private var showFocusHub by mutableStateOf(false)
+    private var pendingMindfulApp by mutableStateOf<AppInfo?>(null)
     private var scrubLetter by mutableStateOf<Char?>(null)
     private var scrubTick by mutableIntStateOf(0)
     private var isScrubbingRail by mutableStateOf(false)
@@ -225,9 +230,18 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentScreen != LauncherScreen.HOME) {
-                    drawerAutoFocusSearch = false
-                    currentScreen = LauncherScreen.HOME
+                when {
+                    pendingMindfulApp != null -> {
+                        pendingMindfulApp = null
+                        preferences.recordMindfulSave(todayIsoString())
+                    }
+                    showFocusHub -> {
+                        showFocusHub = false
+                    }
+                    currentScreen != LauncherScreen.HOME -> {
+                        drawerAutoFocusSearch = false
+                        currentScreen = LauncherScreen.HOME
+                    }
                 }
             }
         })
@@ -295,11 +309,27 @@ class MainActivity : ComponentActivity() {
                 syncEdgeSuppression()
             }
 
-            val visibleApps = remember(allApps, settings.hiddenPackages) {
-                allApps.filterNot { it.packageName in settings.hiddenPackages }
+            // Apply custom user renames cleanly across Home, Drawer, Niagara Rail & Settings
+            val labeledApps = remember(allApps, settings.customAppLabels) {
+                if (settings.customAppLabels.isEmpty()) {
+                    allApps
+                } else {
+                    allApps
+                        .map { app ->
+                            val custom = settings.customAppLabels[app.packageName]
+                            if (custom != null && custom != app.label) app.copy(label = custom) else app
+                        }
+                        .sortedBy { it.label.lowercase(Locale.getDefault()) }
+                }
             }
-            val hiddenApps = remember(allApps, settings.hiddenPackages) {
-                allApps.filter { it.packageName in settings.hiddenPackages }
+            val visibleApps = remember(labeledApps, settings.hiddenPackages) {
+                labeledApps.filterNot { it.packageName in settings.hiddenPackages }
+            }
+            val hiddenApps = remember(labeledApps, settings.hiddenPackages) {
+                labeledApps.filter { it.packageName in settings.hiddenPackages }
+            }
+            val mindfulApps = remember(labeledApps, settings.mindfulPackages) {
+                labeledApps.filter { it.packageName in settings.mindfulPackages }
             }
             val favoriteApps = remember(visibleApps, settings.favoritePackages) {
                 val byPkg = visibleApps.associateBy { it.packageName }
@@ -310,6 +340,13 @@ class MainActivity : ComponentActivity() {
             }
             val (defaultDrawerEntries, defaultLetterIndexMap) = remember(visibleApps) {
                 buildDrawerEntries(visibleApps)
+            }
+
+            val todayIso = remember(nowMillis / 60_000L) { todayIsoString() }
+            val savedTodayCount = if (settings.mindfulSavedDate == todayIso) settings.mindfulSavedCount else 0
+            val focusTimerRemainingMins = remember(nowMillis / 60_000L, settings.focusTimerEndMillis) {
+                val rem = settings.focusTimerEndMillis - nowMillis
+                if (rem > 0L) ((rem + 59_999L) / 60_000L).toInt().coerceAtLeast(1) else null
             }
 
             val clock = remember(nowMillis / 60_000L, settings.userName, settings.use24HourClock) {
@@ -361,7 +398,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            val isHomeActive = currentScreen == LauncherScreen.HOME
+            val isHomeActive = currentScreen == LauncherScreen.HOME && !showFocusHub && pendingMindfulApp == null
             val homeAlpha by animateFloatAsState(
                 targetValue = if (isHomeActive) 1f else 0.22f,
                 animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
@@ -384,8 +421,8 @@ class MainActivity : ComponentActivity() {
                             LauncherTemplate.CRIMSON_CARBON -> R.drawable.bg_crimson_carbon
                             LauncherTemplate.NORDIC_FOG -> R.drawable.bg_nordic_fog
                             LauncherTemplate.OBSIDIAN_PEAK -> R.drawable.bg_obsidian_peak
-                            LauncherTemplate.CUPERTINO_GLASS -> R.drawable.bg_cupertino_glass
-                            LauncherTemplate.TITANIUM_DECK -> R.drawable.bg_titanium_deck
+                            LauncherTemplate.KYOTO_MONOLITH -> R.drawable.bg_kyoto_monolith
+                            LauncherTemplate.ECLIPSE_HORIZON -> R.drawable.bg_eclipse_horizon
                         }
                         Crossfade(
                             targetState = bgRes,
@@ -413,22 +450,23 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             clock = clock,
                             batteryPercent = batteryPercent,
-                            isFlashlightOn = isFlashlightOn,
+                            focusTimerRemainingMins = focusTimerRemainingMins,
                             favoriteApps = favoriteApps,
                             settings = settings,
                             widgetView = currentWidgetView,
-                            onLaunchApp = { appRepository.launchApp(it) },
+                            onLaunchApp = { requestLaunchApp(it) },
                             onToggleFavorite = { preferences.toggleFavorite(it) },
+                            onToggleMindful = { preferences.toggleMindfulPackage(it) },
+                            onRenameApp = { pkg, name -> preferences.setCustomAppLabel(pkg, name) },
                             onHideApp = { preferences.setHidden(it, true) },
                             onAppInfo = { appRepository.openAppInfo(it) },
                             onUninstall = { appRepository.uninstallApp(it) },
                             onOpenSettings = { currentScreen = LauncherScreen.SETTINGS },
+                            onOpenFocusHub = { showFocusHub = true },
                             onSwipeTemplate = { delta -> preferences.cycleTemplate(delta) },
                             onMediaPrev = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                             onMediaPlayPause = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                             onMediaNext = { sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) },
-                            onToggleFlashlight = { toggleFlashlight() },
-                            onOpenCamera = { openCameraApp() },
                             onSwipeUp = { performGesture(settings.swipeUpAction) },
                             onSwipeDown = { performGesture(settings.swipeDownAction) },
                             onDoubleTap = { performGesture(settings.doubleTapAction) },
@@ -456,15 +494,26 @@ class MainActivity : ComponentActivity() {
                                 defaultEntries = defaultDrawerEntries,
                                 defaultLetterIndexMap = defaultLetterIndexMap,
                                 settings = settings,
+                                isFlashlightOn = isFlashlightOn,
+                                isFocusTimerActive = focusTimerRemainingMins != null,
                                 scrubLetter = scrubLetter,
                                 scrubTick = scrubTick,
                                 isScrubbing = isScrubbingRail,
                                 autoFocusSearch = drawerAutoFocusSearch,
-                                onLaunchApp = { appRepository.launchApp(it) },
+                                onLaunchApp = { requestLaunchApp(it) },
                                 onToggleFavorite = { preferences.toggleFavorite(it) },
+                                onToggleMindful = { preferences.toggleMindfulPackage(it) },
+                                onRenameApp = { pkg, name -> preferences.setCustomAppLabel(pkg, name) },
                                 onHideApp = { preferences.setHidden(it, true) },
                                 onAppInfo = { appRepository.openAppInfo(it) },
                                 onUninstall = { appRepository.uninstallApp(it) },
+                                onRunSpotlightCommand = { handleSpotlightCommand(it) },
+                                onWebSearch = { openWebSearch(it) },
+                                onPlayStoreSearch = { openPlayStoreSearch(it) },
+                                onOpenFocusHub = {
+                                    drawerAutoFocusSearch = false
+                                    showFocusHub = true
+                                },
                                 onOpenSettings = {
                                     drawerAutoFocusSearch = false
                                     currentScreen = LauncherScreen.SETTINGS
@@ -490,6 +539,8 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 settings = settings,
                                 hiddenApps = hiddenApps,
+                                mindfulApps = mindfulApps,
+                                savedTodayCount = savedTodayCount,
                                 sampleApps = visibleApps,
                                 isAccessibilityEnabled = isAccessibilityEnabled,
                                 hasWriteSecureSettings = hasWriteSecureSettings,
@@ -535,6 +586,9 @@ class MainActivity : ComponentActivity() {
                                 onPickWidget = { launchWidgetPicker() },
                                 onRemoveWidget = { removeSavedWidget() },
                                 onUnhideApp = { preferences.setHidden(it, false) },
+                                onToggleMindfulApp = { preferences.toggleMindfulPackage(it) },
+                                onMindfulSecondsChange = { preferences.setMindfulPauseSeconds(it) },
+                                onOpenFocusHub = { showFocusHub = true },
                                 onCheckUpdate = { checkForAppUpdate() },
                                 onDownloadAndInstallUpdate = { info -> downloadAndInstall(info) },
                                 onOpenPlayStoreUpdate = { openPlayStoreListing() },
@@ -547,7 +601,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        if (currentScreen != LauncherScreen.SETTINGS) {
+                        if (currentScreen != LauncherScreen.SETTINGS && !showFocusHub && pendingMindfulApp == null) {
                             // Right-hand Niagara Alphabet Rail (visible in Drawer, invisible on Home)
                             NiagaraAlphabetRail(
                                 letters = availableLetters,
@@ -591,6 +645,58 @@ class MainActivity : ComponentActivity() {
                                 },
                                 modifier = Modifier.align(Alignment.BottomStart)
                             )
+                        }
+
+                        // Fokus Hub Modal (Timer Pomodoro + Daily Checklist + Quick Controls)
+                        AnimatedVisibility(
+                            visible = showFocusHub,
+                            enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 14 },
+                            exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 16 }
+                        ) {
+                            FocusHubSheet(
+                                settings = settings,
+                                savedTodayCount = savedTodayCount,
+                                isFlashlightOn = isFlashlightOn,
+                                onAddTask = { preferences.addFocusTask(it) },
+                                onToggleTask = { preferences.toggleFocusTask(it) },
+                                onDeleteTask = { preferences.deleteFocusTask(it) },
+                                onClearCompletedTasks = { preferences.clearCompletedFocusTasks() },
+                                onStartTimer = {
+                                    preferences.startFocusTimer(it)
+                                    nowMillis = System.currentTimeMillis()
+                                },
+                                onStopTimer = {
+                                    preferences.stopFocusTimer()
+                                    nowMillis = System.currentTimeMillis()
+                                },
+                                onRunCommand = { handleSpotlightCommand(it) },
+                                onClose = { showFocusHub = false }
+                            )
+                        }
+
+                        // Mindful Breathing Pause Overlay ("Jeda Sadar") before launching guarded apps
+                        val activeMindful = pendingMindfulApp
+                        AnimatedVisibility(
+                            visible = activeMindful != null,
+                            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                            exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        ) {
+                            if (activeMindful != null) {
+                                MindfulPauseOverlay(
+                                    app = activeMindful,
+                                    pauseSeconds = settings.mindfulPauseSeconds,
+                                    savedTodayCount = savedTodayCount,
+                                    onCancelStayFocused = {
+                                        pendingMindfulApp = null
+                                        preferences.recordMindfulSave(todayIso)
+                                    },
+                                    onProceedOpen = {
+                                        val target = activeMindful
+                                        pendingMindfulApp = null
+                                        appRepository.launchApp(target)
+                                    }
+                                )
+                            }
                         }
 
                         if (showAccessibilityDialog) {
@@ -845,6 +951,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         drawerAutoFocusSearch = false
+        showFocusHub = false
+        pendingMindfulApp = null
         currentScreen = LauncherScreen.HOME
     }
 
@@ -983,11 +1091,98 @@ class MainActivity : ComponentActivity() {
                 drawerAutoFocusSearch = true
                 currentScreen = LauncherScreen.DRAWER
             }
+            GestureAction.OPEN_FOCUS_HUB -> {
+                showFocusHub = true
+            }
             GestureAction.EXPAND_NOTIFICATIONS -> expandNotificationPanel()
+            GestureAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
+            GestureAction.OPEN_CAMERA -> openCameraApp()
             GestureAction.OPEN_SETTINGS -> currentScreen = LauncherScreen.SETTINGS
             GestureAction.NONE -> Unit
         }
     }
+
+    private fun requestLaunchApp(app: AppInfo) {
+        if (app.packageName in preferences.settings.value.mindfulPackages) {
+            pendingMindfulApp = app
+        } else {
+            appRepository.launchApp(app)
+        }
+    }
+
+    private fun handleSpotlightCommand(commandId: SpotlightCommandId) {
+        when (commandId) {
+            SpotlightCommandId.TOGGLE_FLASHLIGHT -> toggleFlashlight()
+            SpotlightCommandId.OPEN_CAMERA -> {
+                currentScreen = LauncherScreen.HOME
+                openCameraApp()
+            }
+            SpotlightCommandId.OPEN_FOCUS_HUB -> {
+                drawerAutoFocusSearch = false
+                showFocusHub = true
+            }
+            SpotlightCommandId.OPEN_WIFI -> openSystemSettingsAction(Settings.ACTION_WIFI_SETTINGS)
+            SpotlightCommandId.OPEN_BLUETOOTH -> openSystemSettingsAction(Settings.ACTION_BLUETOOTH_SETTINGS)
+            SpotlightCommandId.OPEN_BATTERY -> openSystemSettingsAction(Intent.ACTION_POWER_USAGE_SUMMARY)
+            SpotlightCommandId.OPEN_SOUND -> openSystemSettingsAction(Settings.ACTION_SOUND_SETTINGS)
+            SpotlightCommandId.OPEN_DISPLAY -> openSystemSettingsAction(Settings.ACTION_DISPLAY_SETTINGS)
+            SpotlightCommandId.OPEN_LAUNCHER_SETTINGS -> {
+                drawerAutoFocusSearch = false
+                showFocusHub = false
+                currentScreen = LauncherScreen.SETTINGS
+            }
+        }
+    }
+
+    private fun openSystemSettingsAction(action: String) {
+        runCatching {
+            startActivity(
+                Intent(action).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(Settings.ACTION_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun openWebSearch(query: String) {
+        runCatching {
+            val encoded = Uri.encode(query)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun openPlayStoreSearch(query: String) {
+        val encoded = Uri.encode(query)
+        val launched = runCatching {
+            val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$encoded&c=apps")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(market)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            runCatching {
+                val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=$encoded&c=apps")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(web)
+            }
+        }
+    }
+
+    private fun todayIsoString(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis()))
 
     @SuppressLint("WrongConstant", "PrivateApi")
     private fun expandNotificationPanel() {

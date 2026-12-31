@@ -2,10 +2,14 @@ package com.fokus.launcher.data
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 enum class LauncherTemplate(
     val label: String,
@@ -17,7 +21,7 @@ enum class LauncherTemplate(
     ),
     CRIMSON_CARBON(
         label = "Crimson Carbon",
-        subtitle = "Karbon 3D gelap, tanggal 30ᵀᴴ besar, hari merah + bulan outline"
+        subtitle = "Karbon 3D gelap, tanggal 31ˢᵗ besar, hari merah + bulan outline"
     ),
     NORDIC_FOG(
         label = "Nordic Fog",
@@ -27,13 +31,13 @@ enum class LauncherTemplate(
         label = "Obsidian Peak",
         subtitle = "Puncak gunung obsidian gelap, jam Swiss kontras tebal-tipis, list fokus"
     ),
-    CUPERTINO_GLASS(
-        label = "iOS 26 Glass",
-        subtitle = "Jam tinggi Liquid Glass + efek Depth hutan pinus berkabut ala Lock Screen iOS 26"
+    KYOTO_MONOLITH(
+        label = "Kyoto Monolith",
+        subtitle = "Arsitektur beton Jepang Tadao Ando, berkas cahaya diagonal & tipografi indeks"
     ),
-    TITANIUM_DECK(
-        label = "Noir Gold",
-        subtitle = "AMOLED hitam pekat Quiet Luxury, jam tinggi emas hangat & 3 widget mini iPhone"
+    ECLIPSE_HORIZON(
+        label = "Eclipse Horizon",
+        subtitle = "Gerhana total monokrom ala Leica di AMOLED hitam pekat, jam editorial zen"
     )
 }
 
@@ -94,12 +98,23 @@ enum class AccentPreset(val label: String, val hex: Long) {
 enum class GestureAction(val label: String) {
     LOCK_SCREEN("Kunci Layar (Lock Screen)"),
     OPEN_DRAWER("Buka App Drawer"),
-    OPEN_SEARCH("Buka Pencarian"),
+    OPEN_SEARCH("Buka Fokus Spotlight"),
+    OPEN_FOCUS_HUB("Buka Fokus Hub (Timer & Checklist)"),
     EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
+    TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
+    OPEN_CAMERA("Buka Kamera"),
     OPEN_SETTINGS("Buka Pengaturan"),
     NONE("Tidak Ada")
 }
 
+@Immutable
+data class FocusTask(
+    val id: String,
+    val text: String,
+    val done: Boolean = false
+)
+
+@Immutable
 data class LauncherSettings(
     val template: LauncherTemplate = LauncherTemplate.COASTLINE_NOIR,
     val iconStyle: IconStyle = IconStyle.ORBIT_DOTS,
@@ -117,6 +132,14 @@ data class LauncherSettings(
     val swipeSwitchTemplate: Boolean = true,
     val favoritePackages: List<String> = emptyList(),
     val hiddenPackages: Set<String> = emptySet(),
+    val customAppLabels: Map<String, String> = emptyMap(),
+    val mindfulPackages: Set<String> = emptySet(),
+    val mindfulPauseSeconds: Int = 4,
+    val mindfulSavedDate: String = "",
+    val mindfulSavedCount: Int = 0,
+    val focusTasks: List<FocusTask> = emptyList(),
+    val focusTimerEndMillis: Long = 0L,
+    val focusTimerTotalMinutes: Int = 25,
     val userName: String = "FOKUS",
     val locationTag: String = "INDONESIA",
     val useBuiltInWallpaper: Boolean = true,
@@ -141,6 +164,7 @@ class LauncherPreferences(context: Context) {
         val favsRaw = prefs.getString(KEY_FAVORITES, "") ?: ""
         val favs = favsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val hidden = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+        val mindful = prefs.getStringSet(KEY_MINDFUL_PKGS, emptySet())?.toSet() ?: emptySet()
 
         var doubleTap = enumValueOrDefault(prefs.getString(KEY_DOUBLE_TAP, null), GestureAction.LOCK_SCREEN)
         if (!prefs.getBoolean(KEY_MIGRATED_V21_LOCK, false)) {
@@ -153,8 +177,13 @@ class LauncherPreferences(context: Context) {
                 .apply()
         }
 
+        // Smoothly migrate removed v2.8/v2.9 iPhone templates into Kyoto Monolith / Eclipse Horizon
         val savedTemplateRaw = prefs.getString(KEY_TEMPLATE, null)
-        val template = enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
+        val template = when (savedTemplateRaw) {
+            "CUPERTINO_GLASS" -> LauncherTemplate.KYOTO_MONOLITH
+            "TITANIUM_DECK" -> LauncherTemplate.ECLIPSE_HORIZON
+            else -> enumValueOrDefault(savedTemplateRaw, LauncherTemplate.COASTLINE_NOIR)
+        }
 
         // One-time upgrade to the new Orbit Bulat animated icon engine for v2.5.0
         var iconStyle = enumValueOrDefault(prefs.getString(KEY_ICON_STYLE, null), IconStyle.ORBIT_DOTS)
@@ -183,6 +212,14 @@ class LauncherPreferences(context: Context) {
             swipeSwitchTemplate = prefs.getBoolean(KEY_SWIPE_SWITCH_TEMPLATE, true),
             favoritePackages = favs,
             hiddenPackages = hidden,
+            customAppLabels = decodeStringMap(prefs.getString(KEY_CUSTOM_LABELS, null)),
+            mindfulPackages = mindful,
+            mindfulPauseSeconds = prefs.getInt(KEY_MINDFUL_SECONDS, 4).coerceIn(3, 8),
+            mindfulSavedDate = prefs.getString(KEY_MINDFUL_SAVED_DATE, "") ?: "",
+            mindfulSavedCount = prefs.getInt(KEY_MINDFUL_SAVED_COUNT, 0).coerceAtLeast(0),
+            focusTasks = decodeFocusTasks(prefs.getString(KEY_FOCUS_TASKS, null)),
+            focusTimerEndMillis = prefs.getLong(KEY_FOCUS_TIMER_END, 0L),
+            focusTimerTotalMinutes = prefs.getInt(KEY_FOCUS_TIMER_MINS, 25).coerceIn(1, 120),
             userName = prefs.getString(KEY_USER_NAME, "FOKUS") ?: "FOKUS",
             locationTag = prefs.getString(KEY_LOCATION_TAG, "INDONESIA") ?: "INDONESIA",
             useBuiltInWallpaper = prefs.getBoolean(KEY_BUILTIN_WALLPAPER, true),
@@ -218,6 +255,14 @@ class LauncherPreferences(context: Context) {
             .putBoolean(KEY_SWIPE_SWITCH_TEMPLATE, next.swipeSwitchTemplate)
             .putString(KEY_FAVORITES, next.favoritePackages.joinToString(","))
             .putStringSet(KEY_HIDDEN, next.hiddenPackages)
+            .putString(KEY_CUSTOM_LABELS, encodeStringMap(next.customAppLabels))
+            .putStringSet(KEY_MINDFUL_PKGS, next.mindfulPackages)
+            .putInt(KEY_MINDFUL_SECONDS, next.mindfulPauseSeconds)
+            .putString(KEY_MINDFUL_SAVED_DATE, next.mindfulSavedDate)
+            .putInt(KEY_MINDFUL_SAVED_COUNT, next.mindfulSavedCount)
+            .putString(KEY_FOCUS_TASKS, encodeFocusTasks(next.focusTasks))
+            .putLong(KEY_FOCUS_TIMER_END, next.focusTimerEndMillis)
+            .putInt(KEY_FOCUS_TIMER_MINS, next.focusTimerTotalMinutes)
             .putString(KEY_USER_NAME, next.userName)
             .putString(KEY_LOCATION_TAG, next.locationTag)
             .putBoolean(KEY_BUILTIN_WALLPAPER, next.useBuiltInWallpaper)
@@ -240,57 +285,21 @@ class LauncherPreferences(context: Context) {
         applyTemplate(entries[nextIdx])
     }
 
+    /**
+     * Applies a template's visual theme while STRICTLY preserving user toggles like showAppIcons!
+     */
     fun applyTemplate(template: LauncherTemplate) = update { current ->
-        when (template) {
-            LauncherTemplate.COASTLINE_NOIR -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.MONO,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
-            LauncherTemplate.CRIMSON_CARBON -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.CRIMSON,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
-            LauncherTemplate.NORDIC_FOG -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.MONO,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
-            LauncherTemplate.OBSIDIAN_PEAK -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.MONO,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
-            LauncherTemplate.CUPERTINO_GLASS -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.MONO,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
-            LauncherTemplate.TITANIUM_DECK -> current.copy(
-                template = template,
-                themeMode = ThemeMode.AMOLED,
-                accentPreset = AccentPreset.AMBER,
-                useBuiltInWallpaper = true,
-                showAppIcons = true,
-                wallpaperDimAlpha = 0.0f
-            )
+        val accent = when (template) {
+            LauncherTemplate.CRIMSON_CARBON -> AccentPreset.CRIMSON
+            else -> AccentPreset.MONO
         }
+        current.copy(
+            template = template,
+            themeMode = ThemeMode.AMOLED,
+            accentPreset = accent,
+            useBuiltInWallpaper = true,
+            wallpaperDimAlpha = 0.0f
+        )
     }
 
     fun toggleFavorite(packageName: String) = update { current ->
@@ -306,6 +315,70 @@ class LauncherPreferences(context: Context) {
         val nextHidden = if (hidden) current.hiddenPackages + packageName else current.hiddenPackages - packageName
         val nextFavs = if (hidden) current.favoritePackages - packageName else current.favoritePackages
         current.copy(hiddenPackages = nextHidden, favoritePackages = nextFavs)
+    }
+
+    fun setCustomAppLabel(packageName: String, customLabel: String?) = update { current ->
+        val cleaned = customLabel?.trim().orEmpty()
+        val next = current.customAppLabels.toMutableMap()
+        if (cleaned.isEmpty()) {
+            next.remove(packageName)
+        } else {
+            next[packageName] = cleaned.take(36)
+        }
+        current.copy(customAppLabels = next)
+    }
+
+    fun toggleMindfulPackage(packageName: String) = update { current ->
+        val next = if (packageName in current.mindfulPackages) {
+            current.mindfulPackages - packageName
+        } else {
+            current.mindfulPackages + packageName
+        }
+        current.copy(mindfulPackages = next)
+    }
+
+    fun setMindfulPauseSeconds(seconds: Int) = update {
+        it.copy(mindfulPauseSeconds = seconds.coerceIn(3, 8))
+    }
+
+    fun recordMindfulSave(todayIso: String) = update { current ->
+        val nextCount = if (current.mindfulSavedDate == todayIso) current.mindfulSavedCount + 1 else 1
+        current.copy(
+            mindfulSavedDate = todayIso,
+            mindfulSavedCount = nextCount
+        )
+    }
+
+    fun addFocusTask(text: String) = update { current ->
+        val cleaned = text.trim().take(80)
+        if (cleaned.isEmpty() || current.focusTasks.size >= 6) return@update current
+        val next = current.focusTasks + FocusTask(id = UUID.randomUUID().toString(), text = cleaned, done = false)
+        current.copy(focusTasks = next)
+    }
+
+    fun toggleFocusTask(taskId: String) = update { current ->
+        val next = current.focusTasks.map { if (it.id == taskId) it.copy(done = !it.done) else it }
+        current.copy(focusTasks = next)
+    }
+
+    fun deleteFocusTask(taskId: String) = update { current ->
+        current.copy(focusTasks = current.focusTasks.filterNot { it.id == taskId })
+    }
+
+    fun clearCompletedFocusTasks() = update { current ->
+        current.copy(focusTasks = current.focusTasks.filterNot { it.done })
+    }
+
+    fun startFocusTimer(minutes: Int) = update { current ->
+        val clamped = minutes.coerceIn(1, 120)
+        current.copy(
+            focusTimerEndMillis = System.currentTimeMillis() + clamped * 60_000L,
+            focusTimerTotalMinutes = clamped
+        )
+    }
+
+    fun stopFocusTimer() = update { current ->
+        current.copy(focusTimerEndMillis = 0L)
     }
 
     fun setIconStyle(style: IconStyle) = update { it.copy(iconStyle = style) }
@@ -339,6 +412,60 @@ class LauncherPreferences(context: Context) {
         return runCatching { enumValueOf<T>(name) }.getOrDefault(default)
     }
 
+    private fun encodeStringMap(map: Map<String, String>): String {
+        if (map.isEmpty()) return ""
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, String>(obj.length())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.optString(key, "").trim()
+                if (value.isNotEmpty()) result[key] = value
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeFocusTasks(tasks: List<FocusTask>): String {
+        if (tasks.isEmpty()) return ""
+        val arr = JSONArray()
+        tasks.forEach { task ->
+            arr.put(
+                JSONObject()
+                    .put("id", task.id)
+                    .put("text", task.text)
+                    .put("done", task.done)
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeFocusTasks(raw: String?): List<FocusTask> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<FocusTask>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                val text = obj.optString("text", "").trim()
+                val done = obj.optBoolean("done", false)
+                if (id.isNotEmpty() && text.isNotEmpty()) {
+                    list.add(FocusTask(id = id, text = text, done = done))
+                }
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
     companion object {
         private const val KEY_TEMPLATE = "launcher_template"
         private const val KEY_ICON_STYLE = "icon_style"
@@ -356,6 +483,14 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SWIPE_SWITCH_TEMPLATE = "swipe_switch_template"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_HIDDEN = "hidden"
+        private const val KEY_CUSTOM_LABELS = "custom_app_labels"
+        private const val KEY_MINDFUL_PKGS = "mindful_packages"
+        private const val KEY_MINDFUL_SECONDS = "mindful_pause_seconds"
+        private const val KEY_MINDFUL_SAVED_DATE = "mindful_saved_date"
+        private const val KEY_MINDFUL_SAVED_COUNT = "mindful_saved_count"
+        private const val KEY_FOCUS_TASKS = "focus_tasks"
+        private const val KEY_FOCUS_TIMER_END = "focus_timer_end_millis"
+        private const val KEY_FOCUS_TIMER_MINS = "focus_timer_total_mins"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_LOCATION_TAG = "location_tag"
         private const val KEY_BUILTIN_WALLPAPER = "builtin_wallpaper"

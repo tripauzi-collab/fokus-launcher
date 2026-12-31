@@ -12,8 +12,8 @@ android {
         applicationId = "com.fokus.launcher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.9.0"
+        versionCode = 14
+        versionName = "3.0.0"
 
         vectorDrawables {
             useSupportLibrary = true

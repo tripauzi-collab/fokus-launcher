@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,6 +22,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +44,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.FontPreset
 import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.IconStyle
+import com.fokus.launcher.ui.theme.JakartaFontFamily
 import com.fokus.launcher.ui.theme.resolveFontFamily
 
 private val RowClipShape = RoundedCornerShape(14.dp)
@@ -57,10 +61,14 @@ fun AppRow(
     fontWeightPreset: FontWeightPreset,
     fontSizeSp: Float,
     animateIcons: Boolean = true,
+    isMindfulGuarded: Boolean = false,
+    hasCustomName: Boolean = false,
     orbitAngleProvider: (() -> Float)? = null,
     externalEmphasis: Float = 0f,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onToggleMindful: () -> Unit = {},
+    onRenameApp: (String?) -> Unit = {},
     onHideApp: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
@@ -68,6 +76,8 @@ fun AppRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmHide by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameDraft by remember(app.label) { mutableStateOf(app.label) }
     val fontFamily = remember(fontPreset) { resolveFontFamily(fontPreset) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -98,7 +108,7 @@ fun AppRow(
                     onClick = onClick,
                     onLongClick = { menuExpanded = true }
                 )
-                .padding(horizontal = 4.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = if (showIcon) 10.dp else 11.5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
@@ -125,10 +135,30 @@ fun AppRow(
                 fontFamily = fontFamily,
                 fontSize = fontSizeSp.sp,
                 fontWeight = fontWeightPreset.weight,
-                letterSpacing = 0.2.sp,
+                letterSpacing = if (showIcon) 0.2.sp else 0.4.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+
+            if (isMindfulGuarded) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "JEDA",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.56f),
+                    fontFamily = JakartaFontFamily,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.0.sp,
+                    modifier = Modifier
+                        .border(
+                            width = 0.7.dp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
         }
 
         if (menuExpanded) {
@@ -148,6 +178,35 @@ fun AppRow(
                     onClick = {
                         menuExpanded = false
                         onToggleFavorite()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Ubah Nama Aplikasi") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_cat_font),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        renameDraft = app.label
+                        showRenameDialog = true
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (isMindfulGuarded) "Matikan Jeda Sadar" else "Aktifkan Jeda Sadar") },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_cat_gesture),
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleMindful()
                     }
                 )
                 DropdownMenuItem(
@@ -193,6 +252,49 @@ fun AppRow(
                     }
                 )
             }
+        }
+
+        if (showRenameDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameDialog = false },
+                title = { Text("Ubah Nama Aplikasi") },
+                text = {
+                    OutlinedTextField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it.take(36) },
+                        label = { Text("Nama tampilan baru") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showRenameDialog = false
+                            onRenameApp(renameDraft.trim().ifEmpty { null })
+                        }
+                    ) {
+                        Text("Simpan")
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        if (hasCustomName) {
+                            TextButton(
+                                onClick = {
+                                    showRenameDialog = false
+                                    onRenameApp(null)
+                                }
+                            ) {
+                                Text("Reset Asli")
+                            }
+                        }
+                        TextButton(onClick = { showRenameDialog = false }) {
+                            Text("Batal")
+                        }
+                    }
+                }
+            )
         }
 
         if (confirmHide) {
