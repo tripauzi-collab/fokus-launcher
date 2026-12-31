@@ -76,6 +76,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.AppRepository
 import com.fokus.launcher.data.AppUpdater
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.GestureSlot
 import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
 import com.fokus.launcher.data.LauncherPreferences
@@ -542,6 +543,7 @@ class MainActivity : ComponentActivity() {
                                     LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
                                     LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
                                     LauncherTemplate.DYNAMIC_SKY -> R.drawable.bg_dark_coastline
+                                    LauncherTemplate.IOS_GLASS -> R.drawable.bg_ios_liquid_glass
                                     LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
                                     LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
                                 }
@@ -630,16 +632,23 @@ class MainActivity : ComponentActivity() {
                             onOpenHotspotSettings = { openHotspotSettings() },
                             onOpenAirplaneSettings = { openSystemSettingsAction(Settings.ACTION_AIRPLANE_MODE_SETTINGS) },
                             onOpenBatterySettings = { openSystemSettingsAction(Intent.ACTION_POWER_USAGE_SUMMARY) },
-                            onSwipeUp = { performGesture(settings.swipeUpAction) },
-                            onSwipeDown = { performGesture(settings.swipeDownAction) },
-                            onDoubleTap = { performGesture(settings.doubleTapAction) },
+                            onSwipeUp = { performGestureSlot(GestureSlot.SWIPE_UP) },
+                            onSwipeDown = { performGestureSlot(GestureSlot.SWIPE_DOWN) },
+                            onDoubleTap = { performGestureSlot(GestureSlot.DOUBLE_TAP) },
                             onBottomLeftCornerAction = {
-                                triggerCornerGesture("Pojok Kiri", settings.bottomLeftCornerAction)
+                                triggerCornerGesture("Pojok Kiri Bawah", GestureSlot.CORNER_BOTTOM_LEFT)
                             },
                             onBottomRightCornerAction = {
-                                triggerCornerGesture("Pojok Kanan", settings.bottomRightCornerAction)
+                                triggerCornerGesture("Pojok Kanan Bawah", GestureSlot.CORNER_BOTTOM_RIGHT)
                             },
-                            onBottomHorizontalSwipe = { performGesture(settings.bottomSwipeAction) },
+                            onTopLeftCornerAction = {
+                                triggerCornerGesture("Pojok Kiri Atas", GestureSlot.CORNER_TOP_LEFT)
+                            },
+                            onTopRightCornerAction = {
+                                triggerCornerGesture("Pojok Kanan Atas", GestureSlot.CORNER_TOP_RIGHT)
+                            },
+                            onBottomSwipeLeft = { performGestureSlot(GestureSlot.BOTTOM_SWIPE_LEFT) },
+                            onBottomSwipeRight = { performGestureSlot(GestureSlot.BOTTOM_SWIPE_RIGHT) },
                             modifier = Modifier.graphicsLayer {
                                 alpha = homeAlpha
                                 scaleX = homeScale
@@ -719,6 +728,7 @@ class MainActivity : ComponentActivity() {
                                 mindfulApps = mindfulApps,
                                 savedTodayCount = savedTodayCount,
                                 sampleApps = visibleApps,
+                                allInstalledApps = labeledApps,
                                 isAccessibilityEnabled = isAccessibilityEnabled,
                                 hasWriteSecureSettings = hasWriteSecureSettings,
                                 isGlobalNavBarHidden = isGlobalNavBarHidden,
@@ -773,13 +783,10 @@ class MainActivity : ComponentActivity() {
                                 onShowIconsChange = { preferences.setShowAppIcons(it) },
                                 onUse24HourChange = { preferences.setUse24HourClock(it) },
                                 onDimAlphaChange = { preferences.setWallpaperDimAlpha(it) },
-                                onSwipeUpChange = { preferences.setSwipeUpAction(it) },
-                                onSwipeDownChange = { preferences.setSwipeDownAction(it) },
-                                onDoubleTapChange = { preferences.setDoubleTapAction(it) },
-                                onBottomSwipeChange = { preferences.setBottomSwipeAction(it) },
+                                onGestureSlotChange = { slot, action, pkg ->
+                                    preferences.setGestureSlot(slot, action, pkg)
+                                },
                                 onCornerShortcutsEnabledChange = { preferences.setCornerShortcutsEnabled(it) },
-                                onBottomLeftCornerChange = { preferences.setBottomLeftCornerAction(it) },
-                                onBottomRightCornerChange = { preferences.setBottomRightCornerAction(it) },
                                 onMusicCapsuleChange = { preferences.setMusicCapsuleEnabled(it) },
                                 onChargingCapsuleChange = { preferences.setChargingCapsuleEnabled(it) },
                                 onSilentStatusWhisperChange = { preferences.setSilentStatusWhisperEnabled(it) },
@@ -1514,10 +1521,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun triggerCornerGesture(cornerName: String, action: GestureAction) {
+    private fun performGestureSlot(slot: GestureSlot) {
+        val s = preferences.settings.value
+        performGesture(s.actionFor(slot), s.appPackageFor(slot))
+    }
+
+    private fun triggerCornerGesture(cornerName: String, slot: GestureSlot) {
+        val s = preferences.settings.value
+        val action = s.actionFor(slot)
         if (action == GestureAction.NONE) return
-        performGesture(action)
+        val targetPkg = s.appPackageFor(slot)
+        performGesture(action, targetPkg)
+
         val summary = when (action) {
+            GestureAction.LAUNCH_APP -> {
+                val appLabel = resolveAppLabel(targetPkg)
+                "$cornerName · ${appLabel ?: "Pilih Aplikasi"}"
+            }
             GestureAction.TOGGLE_FLASHLIGHT -> "$cornerName · Senter ${if (isFlashlightOn) "Nyala" else "Mati"}"
             GestureAction.OPEN_GOOGLE_LENS -> "$cornerName · Google Lens (QRIS)"
             else -> "$cornerName · ${action.label}"
@@ -1530,8 +1550,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun performGesture(action: GestureAction) {
+    private fun resolveAppLabel(packageName: String?): String? {
+        if (packageName.isNullOrBlank()) return null
+        val custom = preferences.settings.value.customAppLabels[packageName]
+        if (!custom.isNullOrBlank()) return custom
+        return allApps.firstOrNull { it.packageName == packageName }?.label
+    }
+
+    private fun launchAppByPackage(packageName: String?) {
+        if (packageName.isNullOrBlank()) {
+            openSettingsOnPomodoro = false
+            currentScreen = LauncherScreen.SETTINGS
+            return
+        }
+        val matched = allApps.firstOrNull { it.packageName == packageName }
+        if (matched != null) {
+            requestLaunchApp(matched)
+            return
+        }
+        runCatching {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                preferences.recordAppLaunch(packageName)
+                startActivity(launch)
+            }
+        }
+    }
+
+    private fun performGesture(action: GestureAction, targetPackage: String? = null) {
         when (action) {
+            GestureAction.LAUNCH_APP -> launchAppByPackage(targetPackage)
             GestureAction.LOCK_SCREEN -> {
                 val service = FokusAccessibilityService.instance
                 if (service != null) {
@@ -1555,6 +1604,7 @@ class MainActivity : ComponentActivity() {
                 showQuickGoogle = true
             }
             GestureAction.OPEN_GOOGLE_LENS -> openGoogleLensScanner()
+            GestureAction.OPEN_VOICE_SEARCH -> openGoogleVoiceSearch(QuickSearchEngine.GOOGLE)
             GestureAction.OPEN_FOCUS_HUB -> {
                 currentScreen = LauncherScreen.HOME
                 preferences.applyTemplate(LauncherTemplate.POMODORO_PORTRAIT)
@@ -1563,9 +1613,15 @@ class MainActivity : ComponentActivity() {
                 currentScreen = LauncherScreen.HOME
                 preferences.applyTemplate(LauncherTemplate.POMODORO_LANDSCAPE)
             }
+            GestureAction.SWITCH_NEXT_TEMPLATE -> preferences.cycleTemplate(1)
             GestureAction.EXPAND_NOTIFICATIONS -> expandNotificationPanel()
             GestureAction.TOGGLE_FLASHLIGHT -> toggleFlashlight()
             GestureAction.OPEN_CAMERA -> openCameraApp()
+            GestureAction.MEDIA_PLAY_PAUSE -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            GestureAction.MEDIA_NEXT -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            GestureAction.OPEN_WIFI_SETTINGS -> openSystemSettingsAction(Settings.ACTION_WIFI_SETTINGS)
+            GestureAction.OPEN_BLUETOOTH_SETTINGS -> openSystemSettingsAction(Settings.ACTION_BLUETOOTH_SETTINGS)
+            GestureAction.OPEN_HOTSPOT_SETTINGS -> openHotspotSettings()
             GestureAction.OPEN_DND_SETTINGS -> openSystemSettingsAction(Settings.ACTION_SOUND_SETTINGS)
             GestureAction.OPEN_SETTINGS -> {
                 openSettingsOnPomodoro = false

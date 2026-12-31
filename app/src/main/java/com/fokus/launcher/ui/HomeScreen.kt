@@ -189,7 +189,10 @@ fun HomeScreen(
     onDoubleTap: () -> Unit,
     onBottomLeftCornerAction: () -> Unit,
     onBottomRightCornerAction: () -> Unit,
-    onBottomHorizontalSwipe: () -> Unit,
+    onTopLeftCornerAction: () -> Unit,
+    onTopRightCornerAction: () -> Unit,
+    onBottomSwipeLeft: () -> Unit,
+    onBottomSwipeRight: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -274,16 +277,21 @@ fun HomeScreen(
                 settings.cornerShortcutsEnabled,
                 settings.bottomLeftCornerAction,
                 settings.bottomRightCornerAction,
+                settings.topLeftCornerAction,
+                settings.topRightCornerAction,
                 cornerZoneWidthPx,
                 cornerZoneHeightPx,
                 onDoubleTap,
                 onBottomLeftCornerAction,
                 onBottomRightCornerAction,
+                onTopLeftCornerAction,
+                onTopRightCornerAction,
                 onOpenSettings
             ) {
                 detectTapGestures(
                     onDoubleTap = { tapOffset ->
                         val inBottomBand = tapOffset.y >= (size.height - cornerZoneHeightPx)
+                        val inTopBand = tapOffset.y <= cornerZoneHeightPx
                         if (settings.cornerShortcutsEnabled && inBottomBand) {
                             when {
                                 tapOffset.x <= cornerZoneWidthPx &&
@@ -298,6 +306,20 @@ fun HomeScreen(
                                 }
                                 else -> onDoubleTap()
                             }
+                        } else if (settings.cornerShortcutsEnabled && inTopBand) {
+                            when {
+                                tapOffset.x <= cornerZoneWidthPx &&
+                                    settings.topLeftCornerAction != GestureAction.NONE -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onTopLeftCornerAction()
+                                }
+                                tapOffset.x >= (size.width - cornerZoneWidthPx) &&
+                                    settings.topRightCornerAction != GestureAction.NONE -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onTopRightCornerAction()
+                                }
+                                else -> onDoubleTap()
+                            }
                         } else {
                             onDoubleTap()
                         }
@@ -307,19 +329,22 @@ fun HomeScreen(
             }
             // Dedicated Horizontal Swipe Zones (inset 36.dp from left/right edges so Alphabet Rails & Back stay clear):
             // - Upper 62% (top of phone): ALWAYS switches templates consistently (including Portrait & Landscape Pomodoro!)
-            // - Lower 38% (thumb zone): configurable quick gesture (default: Quick Google Search!)
+            // - Lower 38% (thumb zone): independently configurable Swipe-Left & Swipe-Right quick shortcuts!
             .pointerInput(
                 settings.swipeSwitchTemplate,
                 settings.bottomSwipeAction,
+                settings.bottomSwipeRightAction,
                 settings.template,
                 horizSwipeThresholdPx,
                 edgeGuardPx,
                 onSwipeTemplate,
-                onBottomHorizontalSwipe
+                onBottomSwipeLeft,
+                onBottomSwipeRight
             ) {
                 val canSwitchTemplate = settings.swipeSwitchTemplate
-                val canBottomSwipe = settings.bottomSwipeAction != GestureAction.NONE
-                if (!canSwitchTemplate && !canBottomSwipe) return@pointerInput
+                val canBottomLeft = settings.bottomSwipeAction != GestureAction.NONE
+                val canBottomRight = settings.bottomSwipeRightAction != GestureAction.NONE
+                if (!canSwitchTemplate && !canBottomLeft && !canBottomRight) return@pointerInput
                 var totalX = 0f
                 var inUpperZone = false
                 var inLowerZone = false
@@ -331,7 +356,7 @@ fun HomeScreen(
                         val inHorizSafe = startOffset.x > edgeGuardPx && startOffset.x < (size.width - edgeGuardPx)
                         val splitY = size.height * 0.62f
                         inUpperZone = inHorizSafe && canSwitchTemplate && startOffset.y < splitY
-                        inLowerZone = inHorizSafe && canBottomSwipe && startOffset.y >= splitY
+                        inLowerZone = inHorizSafe && (canBottomLeft || canBottomRight) && startOffset.y >= splitY
                     },
                     onHorizontalDrag = { _, dragAmount ->
                         if (!fired) {
@@ -352,10 +377,14 @@ fun HomeScreen(
                                 }
                             } else if (inLowerZone) {
                                 totalX += dragAmount
-                                if (abs(totalX) > horizSwipeThresholdPx) {
+                                if (totalX < -horizSwipeThresholdPx && canBottomLeft) {
                                     fired = true
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onBottomHorizontalSwipe()
+                                    onBottomSwipeLeft()
+                                } else if (totalX > horizSwipeThresholdPx && canBottomRight) {
+                                    fired = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onBottomSwipeRight()
                                 }
                             }
                         }
@@ -521,6 +550,22 @@ fun HomeScreen(
                 LauncherTemplate.DYNAMIC_SKY -> DynamicSkyHome(
                     clock = clock,
                     batteryPercent = batteryPercent,
+                    favoriteApps = favoriteApps,
+                    settings = settings,
+                    widgetView = widgetView,
+                    onLaunchApp = onLaunchApp,
+                    onToggleFavorite = onToggleFavorite,
+                    onMoveFavoriteByDelta = onMoveFavoriteByDelta,
+                    onOpenReorderFavorites = onOpenReorderFavorites,
+                    onToggleMindful = onToggleMindful,
+                    onRenameApp = onRenameApp,
+                    onHideApp = onHideApp,
+                    onAppInfo = onAppInfo,
+                    onUninstall = onUninstall
+                )
+
+                LauncherTemplate.IOS_GLASS -> IosLiquidGlassHome(
+                    clock = clock,
                     favoriteApps = favoriteApps,
                     settings = settings,
                     widgetView = widgetView,

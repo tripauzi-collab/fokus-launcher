@@ -43,6 +43,10 @@ enum class LauncherTemplate(
         label = "Horizon Sky",
         subtitle = "Atmosfer langit dinamis real-time (subuh → pagi → siang → senja → malam AMOLED), 0% GPU standby"
     ),
+    IOS_GLASS(
+        label = "Liquid Glass",
+        subtitle = "Gaya iPhone iOS 26 — jam vertikal kaca refraktif raksasa di atas lipatan obsidian-jingga (super clean)"
+    ),
     POMODORO_PORTRAIT(
         label = "Lumina Pomodoro",
         subtitle = "Portrait — dial jam 60-tick champagne hangat & kontrol melingkar tenang, 100% bebas aplikasi"
@@ -134,18 +138,38 @@ enum class AccentPreset(val label: String, val hex: Long) {
     SAGE("Hijau Sage", 0xFF4ADE80)
 }
 
+enum class GestureSlot(val key: String) {
+    SWIPE_UP("swipe_up"),
+    SWIPE_DOWN("swipe_down"),
+    DOUBLE_TAP("double_tap"),
+    BOTTOM_SWIPE_LEFT("bottom_swipe_left"),
+    BOTTOM_SWIPE_RIGHT("bottom_swipe_right"),
+    CORNER_BOTTOM_LEFT("corner_bottom_left"),
+    CORNER_BOTTOM_RIGHT("corner_bottom_right"),
+    CORNER_TOP_LEFT("corner_top_left"),
+    CORNER_TOP_RIGHT("corner_top_right")
+}
+
 enum class GestureAction(val label: String) {
-    LOCK_SCREEN("Kunci Layar (Lock Screen)"),
-    OPEN_DRAWER("Buka App Drawer"),
-    OPEN_SEARCH("Buka Fokus Spotlight"),
+    LAUNCH_APP("Buka Aplikasi Langsung..."),
     QUICK_GOOGLE_SEARCH("Cari Cepat di Google"),
     OPEN_GOOGLE_LENS("Scan Kamera / Google Lens (QRIS)"),
-    OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Lumina)"),
-    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Analog Klasik)"),
-    EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
+    OPEN_VOICE_SEARCH("Pencarian Suara Google"),
+    LOCK_SCREEN("Kunci Layar (Lock Screen)"),
     TOGGLE_FLASHLIGHT("Nyalakan / Matikan Senter"),
     OPEN_CAMERA("Buka Kamera"),
+    OPEN_DRAWER("Buka App Drawer"),
+    OPEN_SEARCH("Buka Fokus Spotlight"),
+    EXPAND_NOTIFICATIONS("Tarik Notifikasi"),
+    MEDIA_PLAY_PAUSE("Putar / Jeda Musik"),
+    MEDIA_NEXT("Lagu Berikutnya"),
+    OPEN_WIFI_SETTINGS("Pengaturan Wi-Fi"),
+    OPEN_BLUETOOTH_SETTINGS("Pengaturan Bluetooth"),
+    OPEN_HOTSPOT_SETTINGS("Pengaturan Hotspot"),
     OPEN_DND_SETTINGS("Mode Hening / Suara (DND)"),
+    OPEN_FOCUS_HUB("Buka Pomodoro Portrait (Lumina)"),
+    OPEN_POMODORO_LANDSCAPE("Buka Pomodoro Landscape (Analog Klasik)"),
+    SWITCH_NEXT_TEMPLATE("Ganti Template Berikutnya"),
     OPEN_SETTINGS("Buka Pengaturan"),
     NONE("Tidak Ada")
 }
@@ -214,14 +238,32 @@ data class LauncherSettings(
     val swipeDownAction: GestureAction = GestureAction.EXPAND_NOTIFICATIONS,
     val doubleTapAction: GestureAction = GestureAction.LOCK_SCREEN,
     val bottomSwipeAction: GestureAction = GestureAction.QUICK_GOOGLE_SEARCH,
+    val bottomSwipeRightAction: GestureAction = GestureAction.QUICK_GOOGLE_SEARCH,
     val cornerShortcutsEnabled: Boolean = true,
     val bottomLeftCornerAction: GestureAction = GestureAction.OPEN_GOOGLE_LENS,
     val bottomRightCornerAction: GestureAction = GestureAction.TOGGLE_FLASHLIGHT,
+    val topLeftCornerAction: GestureAction = GestureAction.NONE,
+    val topRightCornerAction: GestureAction = GestureAction.NONE,
+    val gestureAppPackages: Map<String, String> = emptyMap(),
     val musicCapsuleEnabled: Boolean = true,
     val chargingCapsuleEnabled: Boolean = true,
     val silentStatusWhisperEnabled: Boolean = true,
     val pinnedWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
-)
+) {
+    fun actionFor(slot: GestureSlot): GestureAction = when (slot) {
+        GestureSlot.SWIPE_UP -> swipeUpAction
+        GestureSlot.SWIPE_DOWN -> swipeDownAction
+        GestureSlot.DOUBLE_TAP -> doubleTapAction
+        GestureSlot.BOTTOM_SWIPE_LEFT -> bottomSwipeAction
+        GestureSlot.BOTTOM_SWIPE_RIGHT -> bottomSwipeRightAction
+        GestureSlot.CORNER_BOTTOM_LEFT -> bottomLeftCornerAction
+        GestureSlot.CORNER_BOTTOM_RIGHT -> bottomRightCornerAction
+        GestureSlot.CORNER_TOP_LEFT -> topLeftCornerAction
+        GestureSlot.CORNER_TOP_RIGHT -> topRightCornerAction
+    }
+
+    fun appPackageFor(slot: GestureSlot): String? = gestureAppPackages[slot.key]
+}
 
 class LauncherPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("fokus_launcher_prefs", Context.MODE_PRIVATE)
@@ -285,6 +327,15 @@ class LauncherPreferences(context: Context) {
             if (savedIsBreak) PomodoroPhase.SHORT_BREAK else PomodoroPhase.FOCUS
         )
 
+        val savedBottomSwipeLeft = enumValueOrDefault(
+            prefs.getString(KEY_BOTTOM_SWIPE, null),
+            GestureAction.QUICK_GOOGLE_SEARCH
+        )
+        val savedBottomSwipeRight = enumValueOrDefault(
+            prefs.getString(KEY_BOTTOM_SWIPE_RIGHT, null),
+            savedBottomSwipeLeft
+        )
+
         return LauncherSettings(
             template = template,
             homeFavoritesStyle = homeFavStyle,
@@ -340,10 +391,14 @@ class LauncherPreferences(context: Context) {
             swipeUpAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_UP, null), GestureAction.OPEN_DRAWER),
             swipeDownAction = enumValueOrDefault(prefs.getString(KEY_SWIPE_DOWN, null), GestureAction.EXPAND_NOTIFICATIONS),
             doubleTapAction = doubleTap,
-            bottomSwipeAction = enumValueOrDefault(prefs.getString(KEY_BOTTOM_SWIPE, null), GestureAction.QUICK_GOOGLE_SEARCH),
+            bottomSwipeAction = savedBottomSwipeLeft,
+            bottomSwipeRightAction = savedBottomSwipeRight,
             cornerShortcutsEnabled = prefs.getBoolean(KEY_CORNER_SHORTCUTS, true),
             bottomLeftCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_BOTTOM_LEFT, null), GestureAction.OPEN_GOOGLE_LENS),
             bottomRightCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_BOTTOM_RIGHT, null), GestureAction.TOGGLE_FLASHLIGHT),
+            topLeftCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_TOP_LEFT, null), GestureAction.NONE),
+            topRightCornerAction = enumValueOrDefault(prefs.getString(KEY_CORNER_TOP_RIGHT, null), GestureAction.NONE),
+            gestureAppPackages = decodeStringMap(prefs.getString(KEY_GESTURE_APPS, null)),
             musicCapsuleEnabled = prefs.getBoolean(KEY_MUSIC_CAPSULE, true),
             chargingCapsuleEnabled = prefs.getBoolean(KEY_CHARGING_CAPSULE, true),
             silentStatusWhisperEnabled = prefs.getBoolean(KEY_SILENT_STATUS_WHISPER, true),
@@ -410,9 +465,13 @@ class LauncherPreferences(context: Context) {
             .putString(KEY_SWIPE_DOWN, next.swipeDownAction.name)
             .putString(KEY_DOUBLE_TAP, next.doubleTapAction.name)
             .putString(KEY_BOTTOM_SWIPE, next.bottomSwipeAction.name)
+            .putString(KEY_BOTTOM_SWIPE_RIGHT, next.bottomSwipeRightAction.name)
             .putBoolean(KEY_CORNER_SHORTCUTS, next.cornerShortcutsEnabled)
             .putString(KEY_CORNER_BOTTOM_LEFT, next.bottomLeftCornerAction.name)
             .putString(KEY_CORNER_BOTTOM_RIGHT, next.bottomRightCornerAction.name)
+            .putString(KEY_CORNER_TOP_LEFT, next.topLeftCornerAction.name)
+            .putString(KEY_CORNER_TOP_RIGHT, next.topRightCornerAction.name)
+            .putString(KEY_GESTURE_APPS, encodeStringMap(next.gestureAppPackages))
             .putBoolean(KEY_MUSIC_CAPSULE, next.musicCapsuleEnabled)
             .putBoolean(KEY_CHARGING_CAPSULE, next.chargingCapsuleEnabled)
             .putBoolean(KEY_SILENT_STATUS_WHISPER, next.silentStatusWhisperEnabled)
@@ -433,7 +492,7 @@ class LauncherPreferences(context: Context) {
     fun applyTemplate(template: LauncherTemplate) = update { current ->
         val accent = when (template) {
             LauncherTemplate.CRIMSON_CARBON, LauncherTemplate.CHRONO_NOIR -> AccentPreset.CRIMSON
-            LauncherTemplate.NOIR_SIGNAL -> AccentPreset.AMBER
+            LauncherTemplate.NOIR_SIGNAL, LauncherTemplate.IOS_GLASS -> AccentPreset.AMBER
             LauncherTemplate.DYNAMIC_SKY -> AccentPreset.SKY
             LauncherTemplate.POMODORO_PORTRAIT, LauncherTemplate.POMODORO_LANDSCAPE -> AccentPreset.SAGE
             else -> AccentPreset.MONO
@@ -777,9 +836,36 @@ class LauncherPreferences(context: Context) {
     fun setSwipeDownAction(action: GestureAction) = update { it.copy(swipeDownAction = action) }
     fun setDoubleTapAction(action: GestureAction) = update { it.copy(doubleTapAction = action) }
     fun setBottomSwipeAction(action: GestureAction) = update { it.copy(bottomSwipeAction = action) }
+    fun setBottomSwipeRightAction(action: GestureAction) = update { it.copy(bottomSwipeRightAction = action) }
     fun setCornerShortcutsEnabled(enabled: Boolean) = update { it.copy(cornerShortcutsEnabled = enabled) }
     fun setBottomLeftCornerAction(action: GestureAction) = update { it.copy(bottomLeftCornerAction = action) }
     fun setBottomRightCornerAction(action: GestureAction) = update { it.copy(bottomRightCornerAction = action) }
+    fun setTopLeftCornerAction(action: GestureAction) = update { it.copy(topLeftCornerAction = action) }
+    fun setTopRightCornerAction(action: GestureAction) = update { it.copy(topRightCornerAction = action) }
+
+    fun setGestureSlot(slot: GestureSlot, action: GestureAction, appPackage: String? = null) = update { current ->
+        val nextApps = current.gestureAppPackages.toMutableMap()
+        if (action == GestureAction.LAUNCH_APP) {
+            if (!appPackage.isNullOrBlank()) {
+                nextApps[slot.key] = appPackage
+            }
+        } else {
+            nextApps.remove(slot.key)
+        }
+        val updated = when (slot) {
+            GestureSlot.SWIPE_UP -> current.copy(swipeUpAction = action)
+            GestureSlot.SWIPE_DOWN -> current.copy(swipeDownAction = action)
+            GestureSlot.DOUBLE_TAP -> current.copy(doubleTapAction = action)
+            GestureSlot.BOTTOM_SWIPE_LEFT -> current.copy(bottomSwipeAction = action)
+            GestureSlot.BOTTOM_SWIPE_RIGHT -> current.copy(bottomSwipeRightAction = action)
+            GestureSlot.CORNER_BOTTOM_LEFT -> current.copy(bottomLeftCornerAction = action)
+            GestureSlot.CORNER_BOTTOM_RIGHT -> current.copy(bottomRightCornerAction = action)
+            GestureSlot.CORNER_TOP_LEFT -> current.copy(topLeftCornerAction = action)
+            GestureSlot.CORNER_TOP_RIGHT -> current.copy(topRightCornerAction = action)
+        }
+        updated.copy(gestureAppPackages = nextApps)
+    }
+
     fun setMusicCapsuleEnabled(enabled: Boolean) = update { it.copy(musicCapsuleEnabled = enabled) }
     fun setChargingCapsuleEnabled(enabled: Boolean) = update { it.copy(chargingCapsuleEnabled = enabled) }
     fun setSilentStatusWhisperEnabled(enabled: Boolean) = update { it.copy(silentStatusWhisperEnabled = enabled) }
@@ -942,9 +1028,13 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SWIPE_DOWN = "swipe_down"
         private const val KEY_DOUBLE_TAP = "double_tap"
         private const val KEY_BOTTOM_SWIPE = "bottom_swipe"
+        private const val KEY_BOTTOM_SWIPE_RIGHT = "bottom_swipe_right"
         private const val KEY_CORNER_SHORTCUTS = "corner_shortcuts_enabled"
         private const val KEY_CORNER_BOTTOM_LEFT = "corner_bottom_left_action"
         private const val KEY_CORNER_BOTTOM_RIGHT = "corner_bottom_right_action"
+        private const val KEY_CORNER_TOP_LEFT = "corner_top_left_action"
+        private const val KEY_CORNER_TOP_RIGHT = "corner_top_right_action"
+        private const val KEY_GESTURE_APPS = "gesture_app_packages"
         private const val KEY_MUSIC_CAPSULE = "music_capsule_enabled"
         private const val KEY_CHARGING_CAPSULE = "charging_capsule_enabled"
         private const val KEY_SILENT_STATUS_WHISPER = "silent_status_whisper_enabled"

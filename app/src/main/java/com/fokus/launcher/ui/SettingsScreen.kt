@@ -36,12 +36,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +58,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +85,7 @@ import com.fokus.launcher.data.AppInfo
 import com.fokus.launcher.data.FontPreset
 import com.fokus.launcher.data.FontWeightPreset
 import com.fokus.launcher.data.GestureAction
+import com.fokus.launcher.data.GestureSlot
 import com.fokus.launcher.data.HomeFavoritesStyle
 import com.fokus.launcher.data.HyperOsNavHelper
 import com.fokus.launcher.data.IconStyle
@@ -114,6 +121,7 @@ fun SettingsScreen(
     mindfulApps: List<AppInfo>,
     savedTodayCount: Int,
     sampleApps: List<AppInfo>,
+    allInstalledApps: List<AppInfo>,
     isAccessibilityEnabled: Boolean,
     hasWriteSecureSettings: Boolean,
     isGlobalNavBarHidden: Boolean,
@@ -159,13 +167,8 @@ fun SettingsScreen(
     onShowIconsChange: (Boolean) -> Unit,
     onUse24HourChange: (Boolean) -> Unit,
     onDimAlphaChange: (Float) -> Unit,
-    onSwipeUpChange: (GestureAction) -> Unit,
-    onSwipeDownChange: (GestureAction) -> Unit,
-    onDoubleTapChange: (GestureAction) -> Unit,
-    onBottomSwipeChange: (GestureAction) -> Unit,
+    onGestureSlotChange: (GestureSlot, GestureAction, String?) -> Unit,
     onCornerShortcutsEnabledChange: (Boolean) -> Unit,
-    onBottomLeftCornerChange: (GestureAction) -> Unit,
-    onBottomRightCornerChange: (GestureAction) -> Unit,
     onMusicCapsuleChange: (Boolean) -> Unit,
     onChargingCapsuleChange: (Boolean) -> Unit,
     onSilentStatusWhisperChange: (Boolean) -> Unit,
@@ -279,12 +282,12 @@ fun SettingsScreen(
 
                 SettingsPage.AMBIENT -> AmbientCapsulesSubPage(
                     settings = settings,
+                    allInstalledApps = allInstalledApps,
                     onMusicCapsuleChange = onMusicCapsuleChange,
                     onChargingCapsuleChange = onChargingCapsuleChange,
                     onSilentStatusWhisperChange = onSilentStatusWhisperChange,
                     onCornerShortcutsEnabledChange = onCornerShortcutsEnabledChange,
-                    onBottomLeftCornerChange = onBottomLeftCornerChange,
-                    onBottomRightCornerChange = onBottomRightCornerChange
+                    onGestureSlotChange = onGestureSlotChange
                 )
 
                 SettingsPage.POMODORO -> PomodoroSubPage(
@@ -332,6 +335,7 @@ fun SettingsScreen(
 
                 SettingsPage.GESTURES -> GesturesSubPage(
                     settings = settings,
+                    allInstalledApps = allInstalledApps,
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     hasWriteSecureSettings = hasWriteSecureSettings,
                     isGlobalNavBarHidden = isGlobalNavBarHidden,
@@ -340,13 +344,8 @@ fun SettingsScreen(
                     onEdgeNavGesturesChange = onEdgeNavGesturesChange,
                     onEdgeSensitivityChange = onEdgeSensitivityChange,
                     onHideGlobalNavBarChange = onHideGlobalNavBarChange,
-                    onSwipeUpChange = onSwipeUpChange,
-                    onSwipeDownChange = onSwipeDownChange,
-                    onDoubleTapChange = onDoubleTapChange,
-                    onBottomSwipeChange = onBottomSwipeChange,
+                    onGestureSlotChange = onGestureSlotChange,
                     onCornerShortcutsEnabledChange = onCornerShortcutsEnabledChange,
-                    onBottomLeftCornerChange = onBottomLeftCornerChange,
-                    onBottomRightCornerChange = onBottomRightCornerChange,
                     onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                     onOpenSelfAppInfo = onOpenSelfAppInfo
                 )
@@ -705,12 +704,12 @@ private fun TemplatesSubPage(
 @Composable
 private fun AmbientCapsulesSubPage(
     settings: LauncherSettings,
+    allInstalledApps: List<AppInfo>,
     onMusicCapsuleChange: (Boolean) -> Unit,
     onChargingCapsuleChange: (Boolean) -> Unit,
     onSilentStatusWhisperChange: (Boolean) -> Unit,
     onCornerShortcutsEnabledChange: (Boolean) -> Unit,
-    onBottomLeftCornerChange: (GestureAction) -> Unit,
-    onBottomRightCornerChange: (GestureAction) -> Unit
+    onGestureSlotChange: (GestureSlot, GestureAction, String?) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -758,30 +757,50 @@ private fun AmbientCapsulesSubPage(
             }
         }
 
-        item { SectionLabel("GESTUR SUDUT RAHASIA (TAK TERLIHAT DI HOME)") }
+        item { SectionLabel("GESTUR 4 SUDUT RAHASIA (TAK TERLIHAT DI HOME)") }
 
         item {
             SettingsCardContainer {
                 ToggleRow(
-                    title = "Aktifkan Sudut Rahasia Bawah",
-                    subtitle = "Ketuk 2× cepat di pojok kiri bawah atau pojok kanan bawah Home untuk aksi instan 1 tangan (ketuk 2× di area lain tetap mengunci layar)",
+                    title = "Aktifkan 4 Sudut Rahasia",
+                    subtitle = "Ketuk 2× di salah satu dari 4 pojok layar Home untuk aksi instan atau langsung buka aplikasi pilihan (ketuk 2× di tengah tetap Lock Screen)",
                     checked = settings.cornerShortcutsEnabled,
                     onCheckedChange = onCornerShortcutsEnabledChange
                 )
                 if (settings.cornerShortcutsEnabled) {
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GestureSelector(
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
                         label = "Pojok Kiri Bawah (Ketuk 2×)",
-                        selected = settings.bottomLeftCornerAction,
-                        onSelect = onBottomLeftCornerChange
+                        slot = GestureSlot.CORNER_BOTTOM_LEFT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
                     )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GestureSelector(
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
                         label = "Pojok Kanan Bawah (Ketuk 2×)",
-                        selected = settings.bottomRightCornerAction,
-                        onSelect = onBottomRightCornerChange
+                        slot = GestureSlot.CORNER_BOTTOM_RIGHT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kiri Atas (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_TOP_LEFT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kanan Atas (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_TOP_RIGHT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
                     )
                 }
             }
@@ -1680,6 +1699,7 @@ private fun IconsAppearanceSubPage(
 @Composable
 private fun GesturesSubPage(
     settings: LauncherSettings,
+    allInstalledApps: List<AppInfo>,
     isAccessibilityEnabled: Boolean,
     hasWriteSecureSettings: Boolean,
     isGlobalNavBarHidden: Boolean,
@@ -1688,13 +1708,8 @@ private fun GesturesSubPage(
     onEdgeNavGesturesChange: (Boolean) -> Unit,
     onEdgeSensitivityChange: (Float) -> Unit,
     onHideGlobalNavBarChange: (Boolean) -> Unit,
-    onSwipeUpChange: (GestureAction) -> Unit,
-    onSwipeDownChange: (GestureAction) -> Unit,
-    onDoubleTapChange: (GestureAction) -> Unit,
-    onBottomSwipeChange: (GestureAction) -> Unit,
+    onGestureSlotChange: (GestureSlot, GestureAction, String?) -> Unit,
     onCornerShortcutsEnabledChange: (Boolean) -> Unit,
-    onBottomLeftCornerChange: (GestureAction) -> Unit,
-    onBottomRightCornerChange: (GestureAction) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenSelfAppInfo: () -> Unit
 ) {
@@ -1890,35 +1905,95 @@ private fun GesturesSubPage(
             }
         }
 
-        item { SectionLabel("AKSI GESTURE LAYAR UTAMA") }
+        item { SectionLabel("AKSI GESTURE LAYAR UTAMA (DROPDOWN RINGKAS)") }
 
         item {
             SettingsCardContainer {
-                GestureSelector("Geser Kiri/Kanan Area Bawah (Zona Jempol)", settings.bottomSwipeAction, onBottomSwipeChange)
-                Spacer(modifier = Modifier.height(14.dp))
-                GestureSelector("Ketuk Dua Kali (Double Tap)", settings.doubleTapAction, onDoubleTapChange)
-                Spacer(modifier = Modifier.height(14.dp))
-                GestureSelector("Geser ke Atas (Swipe Up)", settings.swipeUpAction, onSwipeUpChange)
-                Spacer(modifier = Modifier.height(14.dp))
-                GestureSelector("Geser ke Bawah (Swipe Down)", settings.swipeDownAction, onSwipeDownChange)
+                GestureDropdownSelector(
+                    label = "Geser ke Kiri Area Bawah (Zona Jempol)",
+                    slot = GestureSlot.BOTTOM_SWIPE_LEFT,
+                    settings = settings,
+                    allApps = allInstalledApps,
+                    onSlotChange = onGestureSlotChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                GestureDropdownSelector(
+                    label = "Geser ke Kanan Area Bawah (Zona Jempol)",
+                    slot = GestureSlot.BOTTOM_SWIPE_RIGHT,
+                    settings = settings,
+                    allApps = allInstalledApps,
+                    onSlotChange = onGestureSlotChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                GestureDropdownSelector(
+                    label = "Ketuk Dua Kali Area Tengah (Double Tap)",
+                    slot = GestureSlot.DOUBLE_TAP,
+                    settings = settings,
+                    allApps = allInstalledApps,
+                    onSlotChange = onGestureSlotChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                GestureDropdownSelector(
+                    label = "Geser ke Atas (Swipe Up)",
+                    slot = GestureSlot.SWIPE_UP,
+                    settings = settings,
+                    allApps = allInstalledApps,
+                    onSlotChange = onGestureSlotChange
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                GestureDropdownSelector(
+                    label = "Geser ke Bawah (Swipe Down)",
+                    slot = GestureSlot.SWIPE_DOWN,
+                    settings = settings,
+                    allApps = allInstalledApps,
+                    onSlotChange = onGestureSlotChange
+                )
             }
         }
 
-        item { SectionLabel("GESTUR SUDUT RAHASIA (POJOK BAWAH TAK TERLIHAT)") }
+        item { SectionLabel("GESTUR 4 SUDUT RAHASIA (POJOK TAK TERLIHAT)") }
 
         item {
             SettingsCardContainer {
                 ToggleRow(
-                    title = "Aktifkan Sudut Rahasia Bawah",
-                    subtitle = "Ketuk 2× di pojok kiri bawah atau kanan bawah layar Home (ketuk 2× di area lain tetap Lock Screen)",
+                    title = "Aktifkan 4 Sudut Rahasia",
+                    subtitle = "Ketuk 2× di salah satu pojok layar Home untuk aksi instan atau buka aplikasi langsung (ketuk 2× di tengah tetap Lock Screen)",
                     checked = settings.cornerShortcutsEnabled,
                     onCheckedChange = onCornerShortcutsEnabledChange
                 )
                 if (settings.cornerShortcutsEnabled) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GestureSelector("Pojok Kiri Bawah (Ketuk 2×)", settings.bottomLeftCornerAction, onBottomLeftCornerChange)
-                    Spacer(modifier = Modifier.height(14.dp))
-                    GestureSelector("Pojok Kanan Bawah (Ketuk 2×)", settings.bottomRightCornerAction, onBottomRightCornerChange)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kiri Bawah (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_BOTTOM_LEFT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kanan Bawah (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_BOTTOM_RIGHT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kiri Atas (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_TOP_LEFT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    GestureDropdownSelector(
+                        label = "Pojok Kanan Atas (Ketuk 2×)",
+                        slot = GestureSlot.CORNER_TOP_RIGHT,
+                        settings = settings,
+                        allApps = allInstalledApps,
+                        onSlotChange = onGestureSlotChange
+                    )
                 }
             }
         }
@@ -2514,6 +2589,7 @@ private fun TemplateCard(
                 )
                 val badgeText = when {
                     template == LauncherTemplate.DYNAMIC_SKY -> "LIVE SKY"
+                    template == LauncherTemplate.IOS_GLASS -> "iOS 26"
                     template.isPomodoro && template.isLandscape -> "LANDSCAPE"
                     template.isPomodoro -> "PORTRAIT"
                     else -> null
@@ -2556,6 +2632,7 @@ private fun templatePreviewRes(template: LauncherTemplate): Int = when (template
     LauncherTemplate.KYOTO_PAPER -> R.drawable.bg_kyoto_paper
     LauncherTemplate.CHRONO_NOIR -> R.drawable.bg_chrono_noir
     LauncherTemplate.DYNAMIC_SKY -> R.drawable.bg_dark_coastline
+    LauncherTemplate.IOS_GLASS -> R.drawable.bg_ios_liquid_glass
     LauncherTemplate.POMODORO_PORTRAIT -> R.drawable.bg_pomodoro_portrait
     LauncherTemplate.POMODORO_LANDSCAPE -> R.drawable.bg_pomodoro_landscape
 }
@@ -2591,30 +2668,282 @@ private fun ToggleRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Compact 1-row Dropdown Gesture Selector supporting ALL 21 actions + direct App Launch picker.
+ * Replaces bulky multi-line chip walls with a clean, scannable dropdown UI.
+ */
 @Composable
-private fun GestureSelector(
+private fun GestureDropdownSelector(
     label: String,
-    selected: GestureAction,
-    onSelect: (GestureAction) -> Unit
+    slot: GestureSlot,
+    settings: LauncherSettings,
+    allApps: List<AppInfo>,
+    onSlotChange: (GestureSlot, GestureAction, String?) -> Unit
 ) {
-    Column {
+    var expanded by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
+
+    val selectedAction = settings.actionFor(slot)
+    val selectedPkg = settings.appPackageFor(slot)
+    val selectedApp = remember(selectedPkg, allApps) {
+        if (selectedPkg.isNullOrBlank()) null else allApps.firstOrNull { it.packageName == selectedPkg }
+    }
+
+    val displayValue = when {
+        selectedAction == GestureAction.LAUNCH_APP && selectedApp != null -> "Buka App · ${selectedApp.label}"
+        selectedAction == GestureAction.LAUNCH_APP && !selectedPkg.isNullOrBlank() -> "Buka App · $selectedPkg"
+        selectedAction == GestureAction.LAUNCH_APP -> "Buka Aplikasi (Ketuk untuk pilih)"
+        else -> selectedAction.label
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f),
             fontFamily = JakartaFontFamily,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(bottom = 6.dp)
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GestureAction.entries.forEach { action ->
-                FilterChip(
-                    selected = selected == action,
-                    onClick = { onSelect(action) },
-                    label = { Text(action.label, fontSize = 12.sp) }
-                )
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .border(
+                        width = 0.9.dp,
+                        color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    .clickable { expanded = true }
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selectedAction == GestureAction.LAUNCH_APP && selectedApp != null) {
+                        FokusAppIcon(
+                            app = selectedApp,
+                            style = settings.iconStyle,
+                            size = 22.dp
+                        )
+                    }
+                    Text(
+                        text = displayValue,
+                        color = if (selectedAction == GestureAction.NONE) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onBackground
+                        },
+                        fontFamily = JakartaFontFamily,
+                        fontSize = 13.5.sp,
+                        fontWeight = if (selectedAction == GestureAction.NONE) FontWeight.Normal else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (selectedAction == GestureAction.LAUNCH_APP) {
+                        Text(
+                            text = "Ganti App",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontFamily = JakartaFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showAppPicker = true }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                        contentDescription = "Pilih aksi",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(if (expanded) 270f else 90f)
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.fillMaxWidth(0.84f)
+            ) {
+                GestureAction.entries.forEach { action ->
+                    val isCurrent = action == selectedAction
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = action.label,
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (isCurrent || action == GestureAction.LAUNCH_APP) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                color = when {
+                                    isCurrent -> MaterialTheme.colorScheme.primary
+                                    action == GestureAction.LAUNCH_APP -> MaterialTheme.colorScheme.onBackground
+                                    else -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.88f)
+                                }
+                            )
+                        },
+                        trailingIcon = if (isCurrent) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            expanded = false
+                            if (action == GestureAction.LAUNCH_APP) {
+                                showAppPicker = true
+                            } else {
+                                onSlotChange(slot, action, null)
+                            }
+                        }
+                    )
+                }
             }
         }
     }
+
+    if (showAppPicker) {
+        GestureAppPickerDialog(
+            title = "Pilih Aplikasi untuk $label",
+            allApps = allApps,
+            selectedPackage = selectedPkg,
+            iconStyle = settings.iconStyle,
+            onSelectApp = { app ->
+                showAppPicker = false
+                onSlotChange(slot, GestureAction.LAUNCH_APP, app.packageName)
+            },
+            onDismiss = { showAppPicker = false }
+        )
+    }
+}
+
+@Composable
+private fun GestureAppPickerDialog(
+    title: String,
+    allApps: List<AppInfo>,
+    selectedPackage: String?,
+    iconStyle: IconStyle,
+    onSelectApp: (AppInfo) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(allApps, query) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            allApps
+        } else {
+            allApps.filter {
+                it.label.contains(q, ignoreCase = true) ||
+                    it.packageName.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                fontFamily = JakartaFontFamily,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(380.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(40) },
+                    placeholder = { Text("Cari aplikasi (contoh: WhatsApp, BCA)...", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(
+                        items = filtered,
+                        key = { it.id }
+                    ) { app ->
+                        val isSelected = app.packageName == selectedPackage
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    else Color.Transparent
+                                )
+                                .clickable { onSelectApp(app) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FokusAppIcon(
+                                app = app,
+                                style = iconStyle,
+                                size = 30.dp
+                            )
+                            Text(
+                                text = app.label,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontFamily = JakartaFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Terpilih",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup")
+            }
+        }
+    )
 }
